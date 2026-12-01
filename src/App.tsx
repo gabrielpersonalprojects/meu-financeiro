@@ -127,7 +127,14 @@ import {
   fetchProjectionPreferencesRemote,
   upsertProjectionPreferencesRemote,
 } from "./services/projectionPreferences";
-import { togglePagoById, applyEditToTransactions } from "./app/transactions/useTransactionActions";
+import {
+  togglePagoById,
+  applyEditToTransactions,
+  getEditTargetIds,
+  getTransactionInstallmentNumber,
+  getTransactionInstallmentTotal,
+  getTransactionRecurrenceId,
+} from "./app/transactions/useTransactionActions";
 import {
   buildSemPrazoAlerts,
   buildSemPrazoRenewalWindow,
@@ -7711,14 +7718,15 @@ if (isEditandoReceitaOuDespesaComum && !isIsoDate(novaDataSegura)) {
         ""
     ).trim();
 
+    const editTargetIds = new Set(
+      getEditTargetIds(transacoes, editingTransaction, applyToAllRelated)
+    );
+
     const listaEditada = (listaEditadaBase ?? []).map((tx: any) => {
       const currentId = String((tx as any)?.id ?? "").trim();
       const currentRid = String(
         (tx as any)?.recorrenciaId ?? (tx as any)?.payload?.recorrenciaId ?? ""
       ).trim();
-
-      const currentData = String((tx as any)?.data ?? "").trim();
-      const editingData = String((editingTransaction as any)?.data ?? "").trim();
 
       const ehTransacaoPrincipal = currentId === editingId;
 
@@ -7726,7 +7734,7 @@ if (isEditandoReceitaOuDespesaComum && !isIsoDate(novaDataSegura)) {
         applyToAllRelated &&
         !!editingRid &&
         currentRid === editingRid &&
-        currentData >= editingData;
+        editTargetIds.has(currentId);
 
       const ehMesma = ehTransacaoPrincipal || ehMensalidadeFuturaDaMesmaSerie;
 
@@ -7757,15 +7765,7 @@ return {
       };
     });
 
-    const idsParaAtualizar = applyToAllRelated && editingTransaction.recorrenciaId
-      ? transacoes
-          .filter(
-            (t: any) =>
-              t.recorrenciaId === editingTransaction.recorrenciaId &&
-              String(t.data ?? "") >= String(editingTransaction.data ?? "")
-          )
-          .map((t: any) => String(t.id))
-      : [String(editingTransaction.id)];
+    const idsParaAtualizar = Array.from(editTargetIds);
 
     const mapaEditadas = new Map(
       listaEditada.map((t: any) => [String(t.id), t])
@@ -14033,28 +14033,11 @@ return getCardCycleMonthFromDate(
     (alvo as any)?.origemLancamento ?? (alvo as any)?.payload?.origemLancamento ?? ""
   ).trim().toLowerCase();
 
-  const parcelaAtual = Number(
-    (alvo as any)?.parcelaAtual ?? (alvo as any)?.payload?.parcelaAtual ?? 0
-  );
-
-  const totalParcelas = Number(
-    (alvo as any)?.totalParcelas ??
-      (alvo as any)?.parcelasTotal ??
-      (alvo as any)?.payload?.totalParcelas ??
-      (alvo as any)?.payload?.parcelasTotal ??
-      0
-  );
-
-  const isCartaoParceladoComum =
-    origemLancamento === "compra_parcelada" ||
-    totalParcelas > 1 ||
-    parcelaAtual > 0;
-
   const isParcelaDeAcordoFatura =
     origemLancamento === "parcelamento_fatura" ||
     !!String((alvo as any)?.parcelamentoFaturaId ?? "").trim();
 
-  if (isCartaoParceladoComum || isParcelaDeAcordoFatura) {
+  if (isParcelaDeAcordoFatura) {
     return;
   }
 
@@ -15314,7 +15297,7 @@ stats={stats}
   );
 })()}
 
-        {editingTransaction.recorrenciaId && (
+        {getTransactionRecurrenceId(editingTransaction) && (
           <label className="flex items-center gap-3 p-3 rounded-2xl border border-indigo-100 bg-indigo-50 dark:border-indigo-900/40 dark:bg-indigo-900/20 cursor-pointer hover:bg-indigo-100/60 dark:hover:bg-indigo-900/30 transition-colors">
             <input
               type="checkbox"
@@ -15324,10 +15307,15 @@ stats={stats}
             />
             <div className="flex flex-col leading-tight">
               <span className="text-[15px] font-bold text-indigo-900 dark:text-indigo-300">
-                Atualizar todas as mensalidades futuras
+                {String((editingTransaction as any)?.tipo ?? "").toLowerCase() ===
+                  "cartao_credito" &&
+                getTransactionInstallmentNumber(editingTransaction) > 0 &&
+                getTransactionInstallmentTotal(editingTransaction) > 1
+                  ? "Atualizar esta parcela e as próximas"
+                  : "Atualizar todas as mensalidades futuras"}
               </span>
               <span className="mt-1 text-[10px] font-bold uppercase text-indigo-400 dark:text-indigo-500">
-                Aplicar mudança em toda a série
+                Parcelas anteriores não serão alteradas
               </span>
             </div>
           </label>

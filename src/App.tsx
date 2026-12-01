@@ -144,6 +144,10 @@ import { CreditCardVisual } from "./app/credit/CreditCardVisual";
 import { getCreditTransactionCardRef } from "./app/credit/logic/cardRefs";
 import { getInvoiceMonthKeyForTransaction } from "./app/credit/logic/cardCycles";
 import {
+  buildInvoiceMonthMigrationPlan,
+  normalizeInvoiceMonthKey,
+} from "./app/credit/logic/invoiceIdentity";
+import {
   getCreditCardTransactionsByInvoiceMonth,
   sumCreditTransactionsAbs,
 } from "./app/credit/logic/creditTransactions";
@@ -4603,6 +4607,15 @@ payload: {
   faturaOrigemCicloKey:
     tx.faturaOrigemCicloKey ?? tx?.payload?.faturaOrigemCicloKey ?? "",
 
+  faturaMes:
+    tx.tipo === "cartao_credito"
+      ? normalizeInvoiceMonthKey(tx.faturaMes ?? tx?.payload?.faturaMes) ||
+        getFaturaMesByCartaoId(
+          String(tx.data ?? ""),
+          String(tx.cartaoId ?? tx?.payload?.cartaoId ?? "")
+        )
+      : normalizeInvoiceMonthKey(tx.faturaMes ?? tx?.payload?.faturaMes),
+
   externalRowHash: String(tx?.payload?.externalRowHash ?? "").trim(),
   planningType: tx?.payload?.planningType ?? "",
   planningEndDate: tx?.payload?.planningEndDate ?? null,
@@ -4786,6 +4799,7 @@ const cardAny = card as any;
 
 const mesVencimentoFatura = getCardsResumoInvoiceMonth({
   transactionDate: dataTransacao,
+  transaction: t,
   card: cardAny,
 });
     const categoria = categoriaResumoCartoesLabel(t?.categoria);
@@ -5722,6 +5736,65 @@ const userId = session?.user?.id;
 if (!userId) return;
 
     if (isEditingLimite) {
+      const previousCard = (creditCards ?? []).find(
+        (item: any) => String(item?.id ?? "") === String(card.id)
+      ) as any;
+      const oldClosingDay = Number(previousCard?.diaFechamento ?? fechamento);
+      const oldDueDay = Number(previousCard?.diaVencimento ?? vencimento);
+      const billingDaysChanged =
+        oldClosingDay !== fechamento || oldDueDay !== vencimento;
+
+      if (billingDaysChanged) {
+        const migrationPlan = buildInvoiceMonthMigrationPlan({
+          transactions: transacoes as any[],
+          cardId: card.id,
+          oldClosingDay,
+          oldDueDay,
+          newClosingDay: fechamento,
+          newDueDay: vencimento,
+          today: new Date(),
+        });
+
+        for (let index = 0; index < migrationPlan.length; index += 20) {
+          await Promise.all(
+            migrationPlan.slice(index, index + 20).map(({ transaction, targetMonth }) =>
+              updateTransactionById(String(transaction.id), userId, {
+                payload: {
+                  ...(transaction?.payload && typeof transaction.payload === "object"
+                    ? transaction.payload
+                    : {}),
+                  faturaMes: targetMonth,
+                },
+              })
+            )
+          );
+        }
+
+        if (migrationPlan.length) {
+          const monthById = new Map(
+            migrationPlan.map(({ transaction, targetMonth }) => [
+              String(transaction.id),
+              targetMonth,
+            ])
+          );
+          setTransacoes((previous: any[]) =>
+            previous.map((transaction: any) => {
+              const targetMonth = monthById.get(String(transaction?.id ?? ""));
+              if (!targetMonth) return transaction;
+              return {
+                ...transaction,
+                faturaMes: targetMonth,
+                payload: {
+                  ...(transaction?.payload && typeof transaction.payload === "object"
+                    ? transaction.payload
+                    : {}),
+                  faturaMes: targetMonth,
+                },
+              };
+            })
+          );
+        }
+      }
       savedRow = await updateCreditCardById(card.id, userId, payload);
     } else {
       const { data, error } = await supabase
@@ -7750,6 +7823,19 @@ const buildPayloadForEditUpdate = (tx: any) => {
       tx?.faturaOrigemCicloKey,
       existingPayload?.faturaOrigemCicloKey
     ),
+    faturaMes:
+      normalizeInvoiceMonthKey(tx?.faturaMes ?? existingPayload?.faturaMes) ||
+      (String(tx?.tipo ?? "") === "cartao_credito"
+        ? getFaturaMesByCartaoId(
+            String(tx?.data ?? ""),
+            String(
+              tx?.cartaoId ??
+                tx?.qualCartao ??
+                existingPayload?.cartaoId ??
+                ""
+            )
+          )
+        : ""),
     externalRowHash: pickDefinedValue(
       tx?.payload?.externalRowHash,
       existingPayload?.externalRowHash
@@ -8831,6 +8917,7 @@ cartao_id: tx.cartaoId ? String(tx.cartaoId) : null,
         criado_em: Number(tx.criadoEm ?? Date.now()),
 
 payload: {
+  ...(tx.payload && typeof tx.payload === "object" ? tx.payload : {}),
   metodoPagamento: tx.metodoPagamento ?? "",
   tipoGasto: tx.tipoGasto ?? "",
   recorrenciaId: tx.recorrenciaId ?? "",
@@ -8853,8 +8940,14 @@ payload: {
   parcelaAtual: tx.parcelaAtual ?? null,
   totalParcelas: tx.totalParcelas ?? null,
   qualCartao: String(tx.qualCartao ?? ""),
-  // Preserve any extra payload keys provided on the transaction (e.g. movementKind, linkedMovementId)
-  ...(tx.payload && typeof tx.payload === "object" ? tx.payload : {}),
+  faturaMes:
+    tx.tipo === "cartao_credito"
+      ? normalizeInvoiceMonthKey(tx.faturaMes ?? tx?.payload?.faturaMes) ||
+        getFaturaMesByCartaoId(
+          String(tx.data ?? ""),
+          String(tx.cartaoId ?? tx?.payload?.cartaoId ?? "")
+        )
+      : normalizeInvoiceMonthKey(tx.faturaMes ?? tx?.payload?.faturaMes),
 },
       })
     )

@@ -34,7 +34,7 @@ export const getTransactionInstallmentTotal = (tx: any) =>
       0
   );
 
-const getTransactionCardId = (tx: any) =>
+export const getTransactionCardId = (tx: any) =>
   String(
     tx?.cartaoId ??
       tx?.qualCartao ??
@@ -42,6 +42,80 @@ const getTransactionCardId = (tx: any) =>
       tx?.payload?.qualCartao ??
       ""
   ).trim();
+
+const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+export const isCreditCardInstallmentTransaction = (tx: any) =>
+  String(tx?.tipo ?? "").trim().toLowerCase() === "cartao_credito" &&
+  getTransactionInstallmentNumber(tx) > 0 &&
+  getTransactionInstallmentTotal(tx) > 1;
+
+export const canEditCreditCardTransactionDate = (tx: any) =>
+  !isCreditCardInstallmentTransaction(tx) ||
+  getTransactionInstallmentNumber(tx) === 1;
+
+export function addMonthsToIsoDateClamped(
+  isoDate: string,
+  monthsToAdd: number
+): string {
+  const raw = String(isoDate ?? "").trim();
+  if (!ISO_DATE_REGEX.test(raw)) return "";
+
+  const [year, month, day] = raw.split("-").map(Number);
+  const monthIndex = month - 1 + Number(monthsToAdd || 0);
+  const targetYear = year + Math.floor(monthIndex / 12);
+  const targetMonthIndex = ((monthIndex % 12) + 12) % 12;
+  const lastDay = new Date(targetYear, targetMonthIndex + 1, 0).getDate();
+  const safeDay = Math.min(day, lastDay);
+
+  return `${targetYear}-${String(targetMonthIndex + 1).padStart(2, "0")}-${String(
+    safeDay
+  ).padStart(2, "0")}`;
+}
+
+export function getCreditCardDateUpdates(
+  transactions: Transaction[],
+  editingTransaction: Transaction,
+  nextDate: string
+): Map<string, string> {
+  const updates = new Map<string, string>();
+  const editingId = String((editingTransaction as any)?.id ?? "").trim();
+  const normalizedDate = String(nextDate ?? "").trim();
+
+  if (!editingId || !ISO_DATE_REGEX.test(normalizedDate)) return updates;
+
+  if (!isCreditCardInstallmentTransaction(editingTransaction)) {
+    updates.set(editingId, normalizedDate);
+    return updates;
+  }
+
+  if (!canEditCreditCardTransactionDate(editingTransaction)) return updates;
+
+  const recurrenceId = getTransactionRecurrenceId(editingTransaction);
+  if (!recurrenceId) return updates;
+
+  const editingCardId = getTransactionCardId(editingTransaction);
+
+  transactions.forEach((tx: any) => {
+    if (!isCreditCardInstallmentTransaction(tx)) return;
+    if (getTransactionRecurrenceId(tx) !== recurrenceId) return;
+
+    const txCardId = getTransactionCardId(tx);
+    if (editingCardId && txCardId && txCardId !== editingCardId) return;
+
+    const id = String(tx?.id ?? "").trim();
+    const installmentNumber = getTransactionInstallmentNumber(tx);
+    if (!id || installmentNumber < 1) return;
+
+    const installmentDate = addMonthsToIsoDateClamped(
+      normalizedDate,
+      installmentNumber - 1
+    );
+    if (installmentDate) updates.set(id, installmentDate);
+  });
+
+  return updates;
+}
 
 export function getEditTargetIds(
   transactions: Transaction[],
@@ -256,6 +330,22 @@ export function applyEditToTransactions(
     editingParcelaAtual > 0 &&
     editingTotalParcelas > 1;
 
+  const editingOriginalDate = String(
+    (editingTransaction as any)?.data ?? ""
+  ).trim();
+  const creditCardDateChanged =
+    String((editingTransaction as any)?.tipo ?? "").trim().toLowerCase() ===
+      "cartao_credito" &&
+    ISO_DATE_REGEX.test(nextData) &&
+    nextData !== editingOriginalDate;
+  const creditCardDateUpdates = creditCardDateChanged
+    ? getCreditCardDateUpdates(prev, editingTransaction, nextData)
+    : new Map<string, string>();
+  const blockedCreditCardInstallmentDateChange =
+    creditCardDateChanged &&
+    isCreditCardInstallment &&
+    !canEditCreditCardTransactionDate(editingTransaction);
+
   const editTargetIds = new Set(
     getEditTargetIds(prev, editingTransaction, applyToAllRelated)
   );
@@ -301,7 +391,11 @@ export function applyEditToTransactions(
         info.parcelaAtual,
         editingTotalParcelas || info.totalParcelas
       ),
-      data: nextData || t.data,
+      data: blockedCreditCardInstallmentDateChange
+        ? t.data
+        : creditCardDateUpdates.get(String((t as any)?.id ?? "")) ||
+          nextData ||
+          t.data,
       categoria: nextCategoria || t.categoria,
       ...(isParcelado && info.parcelaAtual > 0
         ? {
@@ -328,10 +422,12 @@ const applyRelatedFutureFields = (
   const currentDateRaw = String((t as any)?.data ?? "").trim();
   const nextDateRaw = String(nextData ?? "").trim();
 
-  let replicatedDate = currentDateRaw;
+  let replicatedDate =
+    creditCardDateUpdates.get(String((t as any)?.id ?? "")) || currentDateRaw;
 
   if (
     !isCreditCardInstallment &&
+    !creditCardDateUpdates.has(String((t as any)?.id ?? "")) &&
     /^\d{4}-\d{2}-\d{2}$/.test(currentDateRaw) &&
     /^\d{4}-\d{2}-\d{2}$/.test(nextDateRaw)
   ) {
@@ -470,6 +566,14 @@ replicatedDate = `${year}-${month}-${safeDay}`;
           nextParcelaAtual
         );
       }
+    }
+
+    const dateOnlyUpdate = creditCardDateUpdates.get(currentId);
+    if (dateOnlyUpdate) {
+      return {
+        ...t,
+        data: dateOnlyUpdate,
+      } as Transaction;
     }
 
     return t;

@@ -134,6 +134,9 @@ import {
   getTransactionInstallmentNumber,
   getTransactionInstallmentTotal,
   getTransactionRecurrenceId,
+  canEditCreditCardTransactionDate,
+  getCreditCardDateUpdates,
+  isCreditCardInstallmentTransaction,
 } from "./app/transactions/useTransactionActions";
 import {
   buildSemPrazoAlerts,
@@ -7501,8 +7504,166 @@ useEffect(() => {
   };
 }, [editingTransaction]);
 
-const salvarEdicao = async () => {
+const salvarEdicao = async (options?: { confirmedCardDateChange?: boolean }) => {
   if (!editingTransaction || isSavingEditingTransaction) return;
+
+  const editingTypeForDate = String(
+    (editingTransaction as any)?.tipo ?? ""
+  )
+    .trim()
+    .toLowerCase();
+  const originalDateForEdit = String(
+    (editingTransaction as any)?.data ?? ""
+  ).trim();
+  const requestedDateForEdit = String(editDataInput ?? "").trim();
+  const isCardDateChange =
+    editingTypeForDate === "cartao_credito" &&
+    requestedDateForEdit !== originalDateForEdit;
+
+  if (editingTypeForDate === "cartao_credito" && !isIsoDate(requestedDateForEdit)) {
+    toastCompact("Informe uma data válida para o lançamento.", "error");
+    return;
+  }
+
+  if (
+    isCardDateChange &&
+    !canEditCreditCardTransactionDate(editingTransaction)
+  ) {
+    toastCompact("Para corrigir a data, edite a parcela 1.", "error");
+    return;
+  }
+
+  const cardDateUpdates = isCardDateChange
+    ? getCreditCardDateUpdates(
+        transacoes,
+        editingTransaction,
+        requestedDateForEdit
+      )
+    : new Map<string, string>();
+
+  if (
+    isCardDateChange &&
+    isCreditCardInstallmentTransaction(editingTransaction) &&
+    cardDateUpdates.size === 0
+  ) {
+    toastCompact(
+      "Não foi possível localizar as parcelas vinculadas a esta compra.",
+      "error"
+    );
+    return;
+  }
+
+  if (isCardDateChange && cardDateUpdates.size > 0) {
+    const cardId = String(
+      (editingTransaction as any)?.cartaoId ??
+        (editingTransaction as any)?.qualCartao ??
+        (editingTransaction as any)?.payload?.cartaoId ??
+        (editingTransaction as any)?.payload?.qualCartao ??
+        ""
+    ).trim();
+    const card = (creditCards ?? []).find(
+      (item: any) => String(item?.id ?? "").trim() === cardId
+    );
+    const closingDay = Number((card as any)?.diaFechamento ?? 1);
+    const dueDay = Number((card as any)?.diaVencimento ?? 1);
+
+    const getCycleKeyForMonth = (invoiceMonth: string) => {
+      const cycleDates = getCardInvoiceCycleDatesFromMonth(
+        invoiceMonth,
+        closingDay,
+        dueDay
+      );
+      if (!cycleDates) return "";
+
+      return `${cardId}__${formatCardDateOnlyISO(
+        cycleDates.cycleStart
+      )}__${formatCardDateOnlyISO(cycleDates.cycleEnd)}`;
+    };
+
+    const movedIntoProtectedInvoice = Array.from(cardDateUpdates.entries()).some(
+      ([transactionId, nextDate]) => {
+        const transaction = (transacoes ?? []).find(
+          (item: any) => String(item?.id ?? "").trim() === transactionId
+        );
+        if (!transaction) return false;
+
+        const previousMonth = getFaturaMesByCartaoId(
+          String((transaction as any)?.data ?? ""),
+          cardId
+        );
+        const nextMonth = getFaturaMesByCartaoId(nextDate, cardId);
+        if (!nextMonth || previousMonth === nextMonth) return false;
+
+        const nextCycleKey = getCycleKeyForMonth(nextMonth);
+        if (!nextCycleKey) return false;
+
+        const hasProtectedManualStatus = (faturasStatusManual ?? []).some(
+          (item: any) => {
+            if (String(item?.cartaoId ?? "").trim() !== cardId) return false;
+            if (String(item?.cicloKey ?? "").trim() !== nextCycleKey) return false;
+
+            const status = String(item?.statusManual ?? item?.status ?? "")
+              .trim()
+              .toLowerCase();
+            return status === "paga" || status === "parcelada";
+          }
+        );
+
+        const hasPayment = (pagamentosFatura ?? []).some(
+          (item: any) =>
+            String(item?.cartaoId ?? "").trim() === cardId &&
+            String(item?.cicloKey ?? "").trim() === nextCycleKey
+        );
+
+        const hasActiveInstallmentAgreement = (parcelamentosFatura ?? []).some(
+          (item: any) => {
+            if (String(item?.cartaoId ?? "").trim() !== cardId) return false;
+            if (String(item?.cicloKeyOrigem ?? "").trim() !== nextCycleKey) {
+              return false;
+            }
+
+            const status = String(item?.status ?? "ativo").trim().toLowerCase();
+            return status !== "cancelado";
+          }
+        );
+
+        return (
+          hasProtectedManualStatus || hasPayment || hasActiveInstallmentAgreement
+        );
+      }
+    );
+
+    if (movedIntoProtectedInvoice) {
+      toastCompact(
+        "A nova data levaria a compra para uma fatura paga ou parcelada.",
+        "error"
+      );
+      return;
+    }
+  }
+
+  if (
+    isCardDateChange &&
+    isCreditCardInstallmentTransaction(editingTransaction) &&
+    !options?.confirmedCardDateChange
+  ) {
+    const affectedInstallments = cardDateUpdates.size;
+
+    abrirConfirmacao({
+      title: "Realocar parcelamento?",
+      message: `A data da primeira parcela será alterada de ${formatarData(
+        originalDateForEdit
+      )} para ${formatarData(requestedDateForEdit)}.\n\n${affectedInstallments} ${
+        affectedInstallments === 1 ? "parcela será reposicionada" : "parcelas serão reposicionadas"
+      } mensalmente e realocadas nas faturas correspondentes.\n\nValores, descrições e categorias das demais parcelas não serão alterados.`,
+      confirmText: "Realocar parcelas",
+      cancelText: "Cancelar",
+      onConfirm: () => {
+        void salvarEdicao({ confirmedCardDateChange: true });
+      },
+    });
+    return;
+  }
 
   setIsSavingEditingTransaction(true);
 
@@ -7696,7 +7857,10 @@ const isEditandoReceitaOuDespesaComum =
 const novaDataSegura = String(editDataInput ?? "").trim();
 const novaCategoriaSegura = String(editCategoriaInput ?? "").trim();
 
-if (isEditandoReceitaOuDespesaComum && !isIsoDate(novaDataSegura)) {
+if (
+  (isEditandoReceitaOuDespesaComum || isEditandoCartao) &&
+  !isIsoDate(novaDataSegura)
+) {
   toastCompact("Informe uma data válida para o lançamento.", "error");
   return;
 }
@@ -7721,6 +7885,8 @@ if (isEditandoReceitaOuDespesaComum && !isIsoDate(novaDataSegura)) {
     const editTargetIds = new Set(
       getEditTargetIds(transacoes, editingTransaction, applyToAllRelated)
     );
+    const cardDateTargetIds = new Set(cardDateUpdates.keys());
+    cardDateTargetIds.forEach((id) => editTargetIds.add(id));
 
     const listaEditada = (listaEditadaBase ?? []).map((tx: any) => {
       const currentId = String((tx as any)?.id ?? "").trim();
@@ -7737,14 +7903,20 @@ if (isEditandoReceitaOuDespesaComum && !isIsoDate(novaDataSegura)) {
         editTargetIds.has(currentId);
 
       const ehMesma = ehTransacaoPrincipal || ehMensalidadeFuturaDaMesmaSerie;
+      const ehAlvoDeDataDoCartao =
+        isEditandoCartao && cardDateTargetIds.has(currentId);
 
-      if (!ehMesma) return tx;
+      if (!ehMesma && !ehAlvoDeDataDoCartao) return tx;
 
       const dataOriginalDaOcorrencia = String((tx as any)?.data ?? "").trim();
 
 return {
   ...tx,
-  descricao: buildDescricaoEditadaSegura(tx, novaDesc),
+  ...(ehMesma
+    ? {
+        descricao: buildDescricaoEditadaSegura(tx, novaDesc),
+      }
+    : {}),
 
         ...(isEditandoReceitaOuDespesaComum
           ? {
@@ -7755,13 +7927,34 @@ return {
             }
           : {}),
 
-        ...(isEditandoReceitaOuDespesaComum || isEditandoCartao
+        ...(ehMesma && (isEditandoReceitaOuDespesaComum || isEditandoCartao)
           ? {
               categoria: novaCategoriaSegura,
             }
           : {}),
 
-        tag: isEditandoCartao ? novaTag || "" : String((tx as any)?.tag ?? ""),
+        ...(ehMesma
+          ? {
+              tag: isEditandoCartao
+                ? novaTag || ""
+                : String((tx as any)?.tag ?? ""),
+            }
+          : {}),
+
+        ...(ehAlvoDeDataDoCartao
+          ? {
+              faturaMes: getFaturaMesByCartaoId(
+                String((tx as any)?.data ?? ""),
+                String(
+                  (tx as any)?.cartaoId ??
+                    (tx as any)?.qualCartao ??
+                    (tx as any)?.payload?.cartaoId ??
+                    (tx as any)?.payload?.qualCartao ??
+                    ""
+                )
+              ),
+            }
+          : {}),
       };
     });
 
@@ -7824,18 +8017,18 @@ const buildPayloadForEditUpdate = (tx: any) => {
       existingPayload?.faturaOrigemCicloKey
     ),
     faturaMes:
-      normalizeInvoiceMonthKey(tx?.faturaMes ?? existingPayload?.faturaMes) ||
-      (String(tx?.tipo ?? "") === "cartao_credito"
+      String(tx?.tipo ?? "") === "cartao_credito"
         ? getFaturaMesByCartaoId(
             String(tx?.data ?? ""),
             String(
               tx?.cartaoId ??
                 tx?.qualCartao ??
                 existingPayload?.cartaoId ??
+                existingPayload?.qualCartao ??
                 ""
             )
-          )
-        : ""),
+          ) || normalizeInvoiceMonthKey(tx?.faturaMes ?? existingPayload?.faturaMes)
+        : normalizeInvoiceMonthKey(tx?.faturaMes ?? existingPayload?.faturaMes),
     externalRowHash: pickDefinedValue(
       tx?.payload?.externalRowHash,
       existingPayload?.externalRowHash
@@ -7903,6 +8096,7 @@ const buildPayloadForEditUpdate = (tx: any) => {
 
         if (currentId === editingId) return true;
         if (applyToAllRelated && editingRid && currentRid === editingRid) return true;
+        if (cardDateTargetIds.has(currentId)) return true;
 
         return false;
       })
@@ -15216,6 +15410,12 @@ stats={stats}
 
   const categoriasDoTipo =
     tipoEditando === "receita" ? categorias.receita : categorias.despesa;
+  const isCardInstallment =
+    isCartaoCredito &&
+    isCreditCardInstallmentTransaction(editingTransaction);
+  const canEditCardDate =
+    isCartaoCredito &&
+    canEditCreditCardTransactionDate(editingTransaction);
 
   return (
     <div className="space-y-3">
@@ -15256,6 +15456,33 @@ stats={stats}
 
       {isCartaoCredito && (
         <>
+          <div>
+            <label className="block text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase mb-1.5">
+              Data
+            </label>
+
+            <input
+              type="date"
+              value={editDataInput}
+              onChange={(e) => setEditDataInput(e.target.value)}
+              disabled={!canEditCardDate}
+              className={`${inputModalClass} disabled:cursor-not-allowed disabled:opacity-55`}
+            />
+
+            {isCardInstallment && canEditCardDate && (
+              <p className="mt-2 rounded-xl border border-violet-200/70 bg-violet-50/70 px-3 py-2 text-[11px] font-semibold leading-relaxed text-violet-700 dark:border-violet-500/20 dark:bg-violet-500/10 dark:text-violet-300">
+                Ao alterar a data da primeira parcela, todas as parcelas serão
+                reposicionadas nas faturas corretas.
+              </p>
+            )}
+
+            {isCardInstallment && !canEditCardDate && (
+              <p className="mt-2 rounded-xl border border-amber-200/80 bg-amber-50/80 px-3 py-2 text-[11px] font-semibold leading-relaxed text-amber-700 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">
+                Para corrigir a data, edite a parcela 1.
+              </p>
+            )}
+          </div>
+
           <div className="text-xs">
             <CustomDropdown
               label="Categoria"
@@ -15339,7 +15566,7 @@ stats={stats}
         <button
           type="button"
           disabled={isSavingEditingTransaction}
-          onClick={salvarEdicao}
+          onClick={() => salvarEdicao()}
           className="flex-1 h-12 bg-indigo-600 text-white rounded-2xl font-bold shadow-lg shadow-indigo-200 dark:shadow-none transition-all hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isSavingEditingTransaction ? (

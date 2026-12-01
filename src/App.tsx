@@ -138,6 +138,7 @@ import {
   getCreditCardDateUpdates,
   isCreditCardInstallmentTransaction,
 } from "./app/transactions/useTransactionActions";
+import { addMonthsClamped } from "./app/transactions/monthlyCalendar";
 import {
   buildSemPrazoAlerts,
   buildSemPrazoRenewalWindow,
@@ -299,15 +300,7 @@ const startOfDayLocal = (isoDate: string) => {
 };
 
 const addMonthsToIsoDate = (isoDate: string, monthsToAdd: number) => {
-  if (!isIsoDate(isoDate)) return "";
-
-  const [year, month, day] = isoDate.split("-").map(Number);
-  const base = new Date(year, month - 1, day, 12, 0, 0, 0);
-  base.setMonth(base.getMonth() + monthsToAdd);
-
-  return `${base.getFullYear()}-${pad2(base.getMonth() + 1)}-${pad2(
-    base.getDate()
-  )}`;
+  return addMonthsClamped(isoDate, monthsToAdd);
 };
 
 const diffDaysFromToday = (targetIsoDate: string) => {
@@ -2853,19 +2846,11 @@ const savedInstallment = mapInvoiceInstallmentRowToApp(
 
 const savedInstallmentId = String((savedInstallment as any)?.id ?? "").trim();
 
-const baseDate = new Date(`${dataAcordo}T12:00:00`);
-
 const novasParcelasBase: Transaction[] = Array.from(
   { length: qtd },
   (_, idx) => {
     const parcelaNumero = idx + 1;
-    const dataParcela = new Date(baseDate);
-    dataParcela.setMonth(dataParcela.getMonth() + idx);
-
-    const yyyy = dataParcela.getFullYear();
-    const mm = String(dataParcela.getMonth() + 1).padStart(2, "0");
-    const dd = String(dataParcela.getDate()).padStart(2, "0");
-    const data = `${yyyy}-${mm}-${dd}`;
+    const data = addMonthsToIsoDate(dataAcordo, idx);
 
     const txId =
       typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -8995,7 +8980,7 @@ const invoiceStartOffset = vencimento > fechamento ? 0 : 1;
   // Regra correta:
   // - antes do dia de fechamento: permanece na fatura atual
   // - no dia do fechamento ou depois: vai para a próxima fatura
-  if (dia > fechamentoEfetivo) {
+  if (dia >= fechamentoEfetivo) {
     base.setMonth(base.getMonth() + 1);
   }
 base.setMonth(base.getMonth() + invoiceStartOffset);
@@ -9339,9 +9324,7 @@ const destinoId = String(contaDestinoProfile?.id ?? formContaDestino ?? "");
         const mesesCriados: any[] = [];
 
         for (let i = 0; i < mesesParaGerar; i++) {
-          const d = new Date(dataInicio);
-          d.setMonth(dataInicio.getMonth() + i);
-          const dataIso = d.toISOString().split("T")[0];
+          const dataIso = addMonthsToIsoDate(formData, i);
           const linkedMovementId = newId("mov");
           const pagoMes = i === 0 ? transferenciaPagoInicial : false;
 
@@ -9558,19 +9541,6 @@ const destinoId = String(contaDestinoProfile?.id ?? formContaDestino ?? "");
         return;
       }
 
-      // helper: soma meses sem “pular” mês quando o dia não existe (ex: 31)
-
-      const addMonthsSafe = (date: Date, monthsToAdd: number) => {
-        const y = date.getFullYear();
-        const m = date.getMonth();
-        const d = date.getDate();
-
-        const lastDayTarget = new Date(y, m + monthsToAdd + 1, 0).getDate();
-        const day = Math.min(d, lastDayTarget);
-
-        return new Date(y, m + monthsToAdd, day, 12, 0, 0, 0);
-      };
-
       if (ehFixo && prazoMode === null) {
         toastCompact("Selecione 'Com prazo' ou 'Sem prazo' para continuar.", "error");
         return;
@@ -9616,7 +9586,7 @@ getCardCycleMonthFromDate(
         const recorrenciaId = `cc_parc_${selectedCreditCardId}_${Date.now()}`;
 
         for (let i = 0; i < parcelas; i++) {
-          const d = addMonthsSafe(baseDate, i);
+          const dataIso = addMonthsToIsoDate(formData, i);
 
 novos.push({
   id: makeId(`parc_${i}`),
@@ -9624,8 +9594,8 @@ novos.push({
   criadoEm: Date.now(),
   descricao: `${descBase} (${i + 1}/${parcelas})`,
   valor: -Math.abs(valorParcela),
-  data: d.toISOString().split("T")[0],
-  faturaMes: getFaturaMesTx(d.toISOString().split("T")[0]),
+  data: dataIso,
+  faturaMes: getFaturaMesTx(dataIso),
   categoria: categoriaBase || undefined,
   tag: tagCC || undefined,
   tipoGasto: "fixo",
@@ -9671,8 +9641,7 @@ mesesParaGerar = Math.max(1, mesesEntreDatas + 1);
           : null;
 
         for (let i = 0; i < mesesParaGerar; i++) {
-          const d = addMonthsSafe(baseDate, i);
-          const dataIso = d.toISOString().split("T")[0];
+          const dataIso = addMonthsToIsoDate(formData, i);
 
 novos.push({
   id: makeId(`fixo_${i}`),
@@ -9843,15 +9812,14 @@ const precisaEscolherPrazo =
       const isReceitaParcelada = formTipo === "receita";
 
       for (let i = 0; i < formParcelas; i++) {
-        const d = new Date(formData + "T12:00:00");
-        d.setMonth(d.getMonth() + i);
+        const dataIso = addMonthsToIsoDate(formData, i);
 
 newTrans.push({
   id: Date.now() + i,
   tipo: formTipo,
   descricao: `${descFinal} (${i + 1}/${formParcelas})`,
   valor: isReceitaParcelada ? Math.abs(valorParcela) : -Math.abs(valorParcela),
-  data: d.toISOString().split("T")[0],
+  data: dataIso,
   categoria: formCat,
   tipoGasto: isReceitaParcelada ? "" : "fixo",
   metodoPagamento:
@@ -9902,11 +9870,8 @@ mesesParaGerar = Math.max(1, mesesEntreDatas + 1);
         : null;
 
       for (let i = 0; i < mesesParaGerar; i++) {
-        const d = new Date(dataInicio);
-        d.setMonth(dataInicio.getMonth() + i);
-
         const sign = formTipo === "receita" ? 1 : -1;
-        const dataIso = d.toISOString().split("T")[0];
+        const dataIso = addMonthsToIsoDate(formData, i);
 
 newTrans.push({
   id: Date.now() + i,

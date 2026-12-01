@@ -1,4 +1,5 @@
 import { newId } from "../app/utils/ids";
+import { addMonthsClamped } from "../app/transactions/monthlyCalendar";
 import type {
   StatementImportDraftItem,
   Transaction,
@@ -11,24 +12,12 @@ type BuildParams = {
 
 const SEM_PRAZO_MESES = 12;
 
-function pad2(value: number) {
-  return String(value).padStart(2, "0");
-}
-
 function isIsoDate(value: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(String(value ?? "").trim());
 }
 
 function addMonthsToIsoDate(isoDate: string, monthsToAdd: number) {
-  if (!isIsoDate(isoDate)) return "";
-
-  const [year, month, day] = isoDate.split("-").map(Number);
-  const base = new Date(year, month - 1, day, 12, 0, 0, 0);
-  base.setMonth(base.getMonth() + monthsToAdd);
-
-  return `${base.getFullYear()}-${pad2(base.getMonth() + 1)}-${pad2(
-    base.getDate()
-  )}`;
+  return addMonthsClamped(isoDate, monthsToAdd);
 }
 
 function getMonthsDiffInclusive(startIso: string, endIso: string) {

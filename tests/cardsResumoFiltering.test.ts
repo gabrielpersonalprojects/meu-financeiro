@@ -190,12 +190,12 @@ test("regressao Sams Club: 26 itens mais quatro do fechamento totalizam a fatura
   assert.equal(Number(result.total.toFixed(2)), 1621.46);
 });
 
-test("correcao do resumo nao altera a regra global de fechamento", () => {
+test("regra global considera o dia exato como inicio da proxima fatura", () => {
   const source = readFileSync(path.join(process.cwd(), "src", "App.tsx"), "utf8");
   const cycleStart = source.indexOf("function getCardCycleMonthFromDate(");
   const cycleEnd = source.indexOf("function makeCardCycleDate", cycleStart);
   const cycleSource = source.slice(cycleStart, cycleEnd);
 
-  assert.match(cycleSource, /if \(dia > fechamentoEfetivo\)/);
+  assert.match(cycleSource, /if \(dia >= fechamentoEfetivo\)/);
   assert.match(source, /getCardsResumoInvoiceMonth\(\{/);
 });

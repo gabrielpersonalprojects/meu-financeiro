@@ -1,5 +1,6 @@
 // src/app/transactions/useTransactionActions.ts
 import type { Transaction } from "../types";
+import { addMonthsClamped } from "./monthlyCalendar";
 
 const isPaid = (v: any) => {
   const s = String(v ?? "").toLowerCase();
@@ -58,19 +59,7 @@ export function addMonthsToIsoDateClamped(
   isoDate: string,
   monthsToAdd: number
 ): string {
-  const raw = String(isoDate ?? "").trim();
-  if (!ISO_DATE_REGEX.test(raw)) return "";
-
-  const [year, month, day] = raw.split("-").map(Number);
-  const monthIndex = month - 1 + Number(monthsToAdd || 0);
-  const targetYear = year + Math.floor(monthIndex / 12);
-  const targetMonthIndex = ((monthIndex % 12) + 12) % 12;
-  const lastDay = new Date(targetYear, targetMonthIndex + 1, 0).getDate();
-  const safeDay = Math.min(day, lastDay);
-
-  return `${targetYear}-${String(targetMonthIndex + 1).padStart(2, "0")}-${String(
-    safeDay
-  ).padStart(2, "0")}`;
+  return addMonthsClamped(isoDate, monthsToAdd);
 }
 
 export function getCreditCardDateUpdates(

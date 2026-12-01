@@ -44,13 +44,19 @@ export const getInvoiceMonthKeyForTransaction = ({
 
   const fechamento = Math.max(1, Math.min(31, Number(diaFechamento ?? 1)));
   const vencimento = Math.max(1, Math.min(31, Number(diaVencimento ?? 1)));
+  const fechamentoEfetivo = Math.min(
+    fechamento,
+    new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate()
+  );
   const invoiceOffset = vencimento > fechamento ? 0 : 1;
 
   const base = new Date(dt.getFullYear(), dt.getMonth(), 1, 12, 0, 0, 0);
 
-  // O dia do fechamento ainda pertence à fatura atual.
-  // A próxima fatura começa no dia seguinte ao fechamento.
-  if (dt.getDate() >= fechamento) {
+  // O dia de fechamento ja pertence a proxima fatura. Quando o cartao fecha
+  // no dia 29, 30 ou 31 e o mes termina antes, o ultimo dia real do mes e o
+  // fechamento efetivo. Isso evita pular setembro/novembro e concentrar duas
+  // parcelas na mesma fatura.
+  if (dt.getDate() >= fechamentoEfetivo) {
     base.setMonth(base.getMonth() + 1);
   }
 

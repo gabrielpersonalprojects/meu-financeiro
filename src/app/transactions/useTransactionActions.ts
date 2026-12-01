@@ -6,6 +6,88 @@ const isPaid = (v: any) => {
   return v === true || v === 1 || s === "1" || s === "true" || s === "pago";
 };
 
+export const getTransactionRecurrenceId = (tx: any) =>
+  String(
+    tx?.recorrenciaId ??
+      tx?.payload?.recorrenciaId ??
+      tx?.payload?.recurrenceId ??
+      ""
+  ).trim();
+
+export const getTransactionInstallmentNumber = (tx: any) =>
+  Number(
+    tx?.parcelaAtual ??
+      tx?.installmentCurrent ??
+      tx?.payload?.parcelaAtual ??
+      tx?.payload?.installmentCurrent ??
+      0
+  );
+
+export const getTransactionInstallmentTotal = (tx: any) =>
+  Number(
+    tx?.totalParcelas ??
+      tx?.parcelasTotal ??
+      tx?.installmentTotal ??
+      tx?.payload?.totalParcelas ??
+      tx?.payload?.parcelasTotal ??
+      tx?.payload?.installmentTotal ??
+      0
+  );
+
+const getTransactionCardId = (tx: any) =>
+  String(
+    tx?.cartaoId ??
+      tx?.qualCartao ??
+      tx?.payload?.cartaoId ??
+      tx?.payload?.qualCartao ??
+      ""
+  ).trim();
+
+export function getEditTargetIds(
+  transactions: Transaction[],
+  editingTransaction: Transaction,
+  includeFuture: boolean
+): string[] {
+  const editingId = String((editingTransaction as any)?.id ?? "").trim();
+  if (!editingId) return [];
+  if (!includeFuture) return [editingId];
+
+  const recurrenceId = getTransactionRecurrenceId(editingTransaction);
+  if (!recurrenceId) return [editingId];
+
+  const editingType = String((editingTransaction as any)?.tipo ?? "")
+    .trim()
+    .toLowerCase();
+  const editingInstallment = getTransactionInstallmentNumber(editingTransaction);
+  const editingInstallmentTotal = getTransactionInstallmentTotal(editingTransaction);
+  const isCreditCardInstallment =
+    editingType === "cartao_credito" &&
+    editingInstallment > 0 &&
+    editingInstallmentTotal > 1;
+  const editingCardId = getTransactionCardId(editingTransaction);
+  const editingDate = String((editingTransaction as any)?.data ?? "").trim();
+
+  const ids = transactions
+    .filter((tx: any) => {
+      if (getTransactionRecurrenceId(tx) !== recurrenceId) return false;
+
+      if (isCreditCardInstallment) {
+        const txCardId = getTransactionCardId(tx);
+        if (editingCardId && txCardId && txCardId !== editingCardId) return false;
+
+        const installment = getTransactionInstallmentNumber(tx);
+        return installment > 0 && installment >= editingInstallment;
+      }
+
+      return String(tx?.data ?? "").trim() >= editingDate;
+    })
+    .map((tx: any) => String(tx?.id ?? "").trim())
+    .filter(Boolean);
+
+  if (!ids.includes(editingId)) ids.push(editingId);
+  return ids;
+}
+
 export function togglePagoById(prev: Transaction[], payload: any): Transaction[] {
   const normTid = (v: any) => String(v ?? "").trim().replace(/^tr_+/g, "");
 
@@ -153,9 +235,7 @@ export function applyEditToTransactions(
   };
 
   const editingId = String((editingTransaction as any)?.id ?? "").trim();
-  const editingRecurringId = String(
-    (editingTransaction as any)?.recorrenciaId ?? ""
-  ).trim();
+  const editingRecurringId = getTransactionRecurrenceId(editingTransaction);
   const editingTime = getTimeSafe((editingTransaction as any)?.data);
 
   const editingTipoGasto = String(
@@ -170,6 +250,15 @@ export function applyEditToTransactions(
 
   const isParcelado =
     editingTipoGasto === "parcelado" || editingTotalParcelas > 1;
+  const isCreditCardInstallment =
+    String((editingTransaction as any)?.tipo ?? "").trim().toLowerCase() ===
+      "cartao_credito" &&
+    editingParcelaAtual > 0 &&
+    editingTotalParcelas > 1;
+
+  const editTargetIds = new Set(
+    getEditTargetIds(prev, editingTransaction, applyToAllRelated)
+  );
 
   const nextDescBase = stripParcelSuffix(nextDescRaw);
 
@@ -241,7 +330,11 @@ const applyRelatedFutureFields = (
 
   let replicatedDate = currentDateRaw;
 
-  if (/^\d{4}-\d{2}-\d{2}$/.test(currentDateRaw) && /^\d{4}-\d{2}-\d{2}$/.test(nextDateRaw)) {
+  if (
+    !isCreditCardInstallment &&
+    /^\d{4}-\d{2}-\d{2}$/.test(currentDateRaw) &&
+    /^\d{4}-\d{2}-\d{2}$/.test(nextDateRaw)
+  ) {
 const year = currentDateRaw.slice(0, 4);
 const month = currentDateRaw.slice(5, 7);
 const desiredDay = Number(nextDateRaw.slice(8, 10));
@@ -296,18 +389,27 @@ replicatedDate = `${year}-${month}-${safeDay}`;
       ? [...prev]
           .filter((t: any) => {
             const currentId = String((t as any)?.id ?? "").trim();
-            const recurringId = String((t as any)?.recorrenciaId ?? "").trim();
+            const recurringId = getTransactionRecurrenceId(t);
             const currentTime = getTimeSafe((t as any)?.data);
 
             return (
               currentId !== editingId &&
+              editTargetIds.has(currentId) &&
               recurringId === editingRecurringId &&
-              !Number.isNaN(editingTime) &&
-              !Number.isNaN(currentTime) &&
-              currentTime > editingTime
+              (isCreditCardInstallment ||
+                (!Number.isNaN(editingTime) &&
+                  !Number.isNaN(currentTime) &&
+                  currentTime > editingTime))
             );
           })
           .sort((a: any, b: any) => {
+            if (isCreditCardInstallment) {
+              return (
+                getTransactionInstallmentNumber(a) -
+                getTransactionInstallmentNumber(b)
+              );
+            }
+
             const diff =
               getTimeSafe((a as any)?.data) - getTimeSafe((b as any)?.data);
 
@@ -349,16 +451,19 @@ replicatedDate = `${year}-${month}-${safeDay}`;
     if (
       applyToAllRelated &&
       editingRecurringId &&
-      String((t as any)?.recorrenciaId ?? "").trim() === editingRecurringId
+      editTargetIds.has(currentId) &&
+      getTransactionRecurrenceId(t) === editingRecurringId
     ) {
       const currentTime = getTimeSafe((t as any)?.data);
 
       if (
-        !Number.isNaN(editingTime) &&
-        !Number.isNaN(currentTime) &&
-        currentTime > editingTime
+        isCreditCardInstallment ||
+        (!Number.isNaN(editingTime) &&
+          !Number.isNaN(currentTime) &&
+          currentTime > editingTime)
       ) {
-        const nextParcelaAtual = parcelaAtualPorId.get(currentId);
+        const nextParcelaAtual =
+          getTransactionInstallmentNumber(t) || parcelaAtualPorId.get(currentId);
         return applyRelatedFutureFields(
           t as Transaction,
           valor,

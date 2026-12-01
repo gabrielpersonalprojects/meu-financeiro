@@ -1893,7 +1893,6 @@ return (
             !!onEditTransacao &&
             !isParcelaDeAcordoFatura &&
             !isTransacaoOriginalDaFaturaParcelada &&
-            !isParcelado &&
             podeAlterarCompraNoCiclo(t);
 
           const podeExcluirCompraFinal =
@@ -2023,7 +2022,6 @@ return (
             !!onEditTransacao &&
             !isParcelaDeAcordoFatura &&
             !isTransacaoOriginalDaFaturaParcelada &&
-            !isParcelado &&
             podeAlterarCompraNoCiclo(t);
 
           const podeExcluirCompraFinal =

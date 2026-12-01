@@ -15,6 +15,10 @@ import { createPortal } from "react-dom";
 import { Archive, ArrowLeft, Search } from "lucide-react";
 
 import { getCreditTransactionCardRef } from "./logic/cardRefs";
+import {
+  getTransactionInvoiceMonth,
+  resolveInvoiceCycleKey,
+} from "./logic/invoiceIdentity";
 
 import {
   addMonths,
@@ -141,6 +145,10 @@ export function CreditDashboard({
   initialMonth,
 }: Props) {
   console.log("CREDIT_DASHBOARD onRegistrarPagamentoFatura:", onRegistrarPagamentoFatura);
+
+  const [pagamentosFaturaLocal, setPagamentosFaturaLocal] = useState<PagamentoFaturaUI[]>([]);
+  const pagamentosFatura =
+    (pagamentosFaturaProp as PagamentoFaturaUI[] | undefined) ?? pagamentosFaturaLocal;
 
   const formatBRDate = (iso: string) => {
     const [y, m, d] = String(iso || "").split("-");
@@ -281,9 +289,17 @@ const dataMinimaPermitidaNaFaturaAtual = formatDateOnlyISO(cicloInicio);
     formatDateOnlyISO(cicloFim)
   )}`;
 
-  const cicloKeyFatura = `${cartao.id}__${formatDateOnlyISO(cicloInicio)}__${formatDateOnlyISO(
+  const cicloKeyFaturaCalculada = `${cartao.id}__${formatDateOnlyISO(cicloInicio)}__${formatDateOnlyISO(
     cicloFim
   )}`;
+  const cicloKeyFatura = resolveInvoiceCycleKey({
+    cardId: String(cartao.id),
+    invoiceMonth: baseMonthKey,
+    calculatedCycleKey: cicloKeyFaturaCalculada,
+    payments: pagamentosFatura,
+    manualStatuses: faturasStatusManual,
+    dueDay: diaVencimento,
+  });
 
 const txMes = getCreditCardTransactionsByInvoiceMonth({
   transactions: transacoes,
@@ -331,8 +347,8 @@ const txDoCartao = useMemo(
     const ultima = ultimasDoCartao[0];
     if (!ultima) return;
 
-    const invoiceKeyDaUltima = getInvoiceMonthKeyForTransaction({
-  iso: ultima.data,
+    const invoiceKeyDaUltima = getTransactionInvoiceMonth({
+  transaction: ultima,
   diaFechamento,
   diaVencimento,
 });
@@ -492,10 +508,6 @@ const totalFiltradoCC = txMesFiltradas.reduce(
     }
   }, [baseMonthKey, categoriasCC.join("|"), tagsCC.join("|"), filtroCategoriaCC, filtroTagCC]);
 
-  const [pagamentosFaturaLocal, setPagamentosFaturaLocal] = useState<PagamentoFaturaUI[]>([]);
-  const pagamentosFatura =
-    (pagamentosFaturaProp as PagamentoFaturaUI[] | undefined) ?? pagamentosFaturaLocal;
-
   const contaPagamentoOptions = useMemo(() => {
     return (contaPagamentoOptionsProp ?? []).filter(Boolean);
   }, [contaPagamentoOptionsProp]);
@@ -571,9 +583,22 @@ const cicloInicioAnterior = new Date(fechamentoAnteriorAoCicloAnterior);
 cicloInicioAnterior.setDate(cicloInicioAnterior.getDate() + 1);
 cicloInicioAnterior.setHours(0, 0, 0, 0);
 
-const cicloKeyFaturaAnterior = `${cartao.id}__${formatDateOnlyISO(
+const cicloKeyFaturaAnteriorCalculada = `${cartao.id}__${formatDateOnlyISO(
   cicloInicioAnterior
 )}__${formatDateOnlyISO(cicloFimAnterior)}`;
+
+const previousBaseMonthKey = `${previousBaseMonth.getFullYear()}-${pad2(
+  previousBaseMonth.getMonth() + 1
+)}`;
+
+const cicloKeyFaturaAnterior = resolveInvoiceCycleKey({
+  cardId: String(cartao.id),
+  invoiceMonth: previousBaseMonthKey,
+  calculatedCycleKey: cicloKeyFaturaAnteriorCalculada,
+  payments: pagamentosFatura,
+  manualStatuses: faturasStatusManual,
+  dueDay: diaVencimento,
+});
 
 const statusManualAnteriorObj = findInvoiceManualStatusByCycle({
   items: faturasStatusManual,
@@ -593,10 +618,6 @@ const pagamentosDaFaturaAnterior = getInvoicePaymentsByCycle({
 
 const valorPagoFaturaAnterior = sumInvoicePayments(pagamentosDaFaturaAnterior);
 
-const previousBaseMonthKey = `${previousBaseMonth.getFullYear()}-${pad2(
-  previousBaseMonth.getMonth() + 1
-)}`;
-
 const txFaturaAnterior = txDoCartao.filter((t) => {
   const dataTx = String(t?.data ?? "").trim();
 
@@ -604,8 +625,8 @@ const txFaturaAnterior = txDoCartao.filter((t) => {
     return false;
   }
 
-  return getInvoiceMonthKeyForTransaction({
-  iso: dataTx,
+  return getTransactionInvoiceMonth({
+  transaction: t,
   diaFechamento,
   diaVencimento,
 }) === previousBaseMonthKey;

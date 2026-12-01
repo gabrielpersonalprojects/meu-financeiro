@@ -1,6 +1,6 @@
 import type { CreditTransactionUI } from "../types";
 import { getCreditTransactionCardRef } from "./cardRefs";
-import { getInvoiceMonthKeyForTransaction } from "./cardCycles";
+import { getTransactionInvoiceMonth } from "./invoiceIdentity";
 import { roundMoney } from "./invoiceStatus";
 
 export const isCreditCardTransaction = (tx: any) => {
@@ -52,8 +52,8 @@ export const getCreditCardTransactionsByInvoiceMonth = ({
     }
 
     return (
-      getInvoiceMonthKeyForTransaction({
-        iso: dataTx,
+      getTransactionInvoiceMonth({
+        transaction: tx,
         diaFechamento,
         diaVencimento,
       }) === safeMonthKey

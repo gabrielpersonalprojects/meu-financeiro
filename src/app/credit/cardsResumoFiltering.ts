@@ -1,13 +1,18 @@
 import { getInvoiceMonthKeyForTransaction } from "./logic/cardCycles";
+import { getStoredInvoiceMonth } from "./logic/invoiceIdentity";
 
 export const getCardsResumoInvoiceMonth = ({
   transactionDate,
+  transaction,
   card,
 }: {
   transactionDate: string;
+  transaction?: any;
   card?: any;
 }) => {
   const safeDate = String(transactionDate ?? "").trim();
+  const storedMonth = getStoredInvoiceMonth(transaction);
+  if (storedMonth) return storedMonth;
 
   if (!card) return safeDate.slice(0, 7);
 

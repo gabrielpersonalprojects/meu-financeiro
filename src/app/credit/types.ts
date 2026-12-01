@@ -53,6 +53,7 @@ export type CreditTransactionUI = {
   origemLancamento?: "manual" | "compra_parcelada" | "parcelamento_fatura";
   parcelamentoFaturaId?: string;
   faturaOrigemCicloKey?: string;
+  faturaMes?: string;
   payload?: any;
 };
 

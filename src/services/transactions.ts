@@ -162,6 +162,7 @@ totalParcelas:
   origemLancamento: payload.origemLancamento ?? "",
   parcelamentoFaturaId: payload.parcelamentoFaturaId ?? "",
   faturaOrigemCicloKey: payload.faturaOrigemCicloKey ?? "",
+  faturaMes: payload.faturaMes ?? "",
 
   payload,
 };

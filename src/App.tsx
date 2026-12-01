@@ -8980,7 +8980,7 @@ const invoiceStartOffset = vencimento > fechamento ? 0 : 1;
   // Regra correta:
   // - antes do dia de fechamento: permanece na fatura atual
   // - no dia do fechamento ou depois: vai para a próxima fatura
-  if (dia >= fechamentoEfetivo) {
+  if (dia > fechamentoEfetivo) {
     base.setMonth(base.getMonth() + 1);
   }
 base.setMonth(base.getMonth() + invoiceStartOffset);

@@ -46,6 +46,7 @@ import {
 import {
   getCreditCardTransactions,
   getCreditCardTransactionsByInvoiceMonth,
+  sortCreditTransactionsByDateAscending,
   sumCreditTransactionsAbs,
 } from "./logic/creditTransactions";
 
@@ -397,8 +398,8 @@ const tiposGastoCC = [
 const txMesFiltradas = useMemo(() => {
  const termo = normalizeCreditSearchText(buscaTransacaoCC);
 
-  return txMes
-    .filter((t) => {
+  return sortCreditTransactionsByDateAscending(
+    txMes.filter((t) => {
 const cLabel = getCreditCategoryLabel(t);
 const tag = String((t as any).tag ?? "").trim();
 const tipoGasto = resolveCreditSpendingType(t);
@@ -436,19 +437,7 @@ const tipoLabel =
 
       return okCat && okTag && okTipo && okBusca;
     })
-    .sort((a: any, b: any) => {
-      const dataA = String(a?.data ?? "");
-      const dataB = String(b?.data ?? "");
-
-      if (dataA !== dataB) {
-        return dataB.localeCompare(dataA);
-      }
-
-      const criadoA = Number(a?.criadoEm ?? 0);
-      const criadoB = Number(b?.criadoEm ?? 0);
-
-      return criadoB - criadoA;
-    });
+  );
 }, [
   txMes,
   filtroCategoriaCC,

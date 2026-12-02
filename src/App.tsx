@@ -10582,6 +10582,7 @@ const selectedCcCardLimit = selectedCcCard
       payments: pagamentosFatura as any[],
       manualStatuses: faturasStatusManual as any[],
       invoiceInstallments: parcelamentosFatura as any[],
+      today: getHojeLocal(),
     })
   : null;
 
@@ -13561,6 +13562,7 @@ const isPagaNoCicloAtual = statusManualCicloAtual === "paga";
             payments: pagamentosFatura as any[],
             manualStatuses: faturasStatusManual as any[],
             invoiceInstallments: parcelamentosFatura as any[],
+            today: getHojeLocal(),
           }).available;
 
           const totaisPorCiclo = new Map<string, { total: number; pago: number }>();

@@ -11,6 +11,7 @@ const base = {
   cardId,
   closingDay: 31,
   dueDay: 7,
+  today: "2026-12-02",
   payments: [],
   manualStatuses: [],
   invoiceInstallments: [],
@@ -38,7 +39,10 @@ test("faturas pagas por status historico liberam o limite do cartao", () => {
     transactions: [
       purchase("old", 15_000, "2026-12"),
       purchase("current", 4_105.13, "2027-01"),
-      purchase("future", 3_000, "2027-02"),
+      purchase("future", 3_000, "2027-02", {
+        parcelaAtual: 2,
+        totalParcelas: 3,
+      }),
     ],
     manualStatuses: [
       {
@@ -141,4 +145,52 @@ test("fechamento 31 usa o ultimo dia real sem deslocar duas parcelas para o mesm
     ),
     "2027-01"
   );
+});
+
+test("mensalidades recorrentes futuras ainda nao consomem limite do cartao", () => {
+  const result = calculateCardAvailableLimit({
+    ...base,
+    limit: 19_200,
+    transactions: [
+      purchase("current-subscription", 112.76, "2027-01", {
+        isRecorrente: true,
+        recurrenceKind: "monthly",
+      }),
+      purchase("future-subscription", 112.76, "2027-02", {
+        isRecorrente: true,
+        recurrenceKind: "monthly",
+      }),
+      purchase("later-subscription", 112.76, "2027-03", {
+        isRecorrente: true,
+        recurrenceKind: "monthly",
+      }),
+    ],
+  });
+
+  assert.equal(result.committed, 112.76);
+  assert.equal(result.available, 19_087.24);
+});
+
+test("parcelas futuras de compras continuam comprometendo o limite", () => {
+  const result = calculateCardAvailableLimit({
+    ...base,
+    limit: 10_000,
+    transactions: [
+      purchase("installment-1", 1_000, "2027-01", {
+        parcelaAtual: 1,
+        totalParcelas: 3,
+      }),
+      purchase("installment-2", 1_000, "2027-02", {
+        parcelaAtual: 2,
+        totalParcelas: 3,
+      }),
+      purchase("installment-3", 1_000, "2027-03", {
+        parcelaAtual: 3,
+        totalParcelas: 3,
+      }),
+    ],
+  });
+
+  assert.equal(result.committed, 3_000);
+  assert.equal(result.available, 7_000);
 });

@@ -1,5 +1,8 @@
 import { getCreditTransactionCardRef } from "./cardRefs";
-import { getStoredInvoiceMonth } from "./invoiceIdentity";
+import {
+  getCurrentOpenInvoiceMonth,
+  getStoredInvoiceMonth,
+} from "./invoiceIdentity";
 import { roundMoney } from "./invoiceStatus";
 
 type CardLimitTransaction = {
@@ -157,6 +160,45 @@ const isPaidStatus = (status: string) =>
 const isInstallmentStatus = (status: string) =>
   status === "parcelada" || status === "parcelado";
 
+const isFutureInstallmentCommitment = (
+  transaction: CardLimitTransaction,
+  invoiceInstallmentIds: Set<string>
+) => {
+  const installmentId = String(
+    transaction?.parcelamentoFaturaId ??
+      transaction?.payload?.parcelamentoFaturaId ??
+      ""
+  ).trim();
+  if (installmentId && invoiceInstallmentIds.has(installmentId)) return true;
+
+  const currentInstallment = Number(
+    transaction?.parcelaAtual ?? transaction?.payload?.parcelaAtual
+  );
+  const totalInstallments = Number(
+    transaction?.totalParcelas ?? transaction?.payload?.totalParcelas
+  );
+
+  return (
+    Number.isFinite(currentInstallment) &&
+    currentInstallment >= 1 &&
+    Number.isFinite(totalInstallments) &&
+    totalInstallments > 1
+  );
+};
+
+const parseReferenceDate = (value: string | Date | undefined) => {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return new Date(value.getTime());
+  }
+
+  const raw = String(value ?? "").trim();
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+    ? new Date(`${raw}T12:00:00`)
+    : new Date(raw);
+
+  return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+};
+
 export const calculateCardAvailableLimit = ({
   limit,
   cardId,
@@ -166,6 +208,7 @@ export const calculateCardAvailableLimit = ({
   payments,
   manualStatuses,
   invoiceInstallments,
+  today,
 }: {
   limit: number;
   cardId: string;
@@ -175,8 +218,20 @@ export const calculateCardAvailableLimit = ({
   payments: CardLimitPayment[];
   manualStatuses: CardLimitManualStatus[];
   invoiceInstallments?: CardInvoiceInstallment[];
+  today?: string | Date;
 }) => {
   const safeCardId = String(cardId ?? "").trim();
+  const invoiceInstallmentIds = new Set(
+    (invoiceInstallments ?? [])
+      .filter((item) => String(item?.cartaoId ?? "").trim() === safeCardId)
+      .map((item) => String(item?.id ?? "").trim())
+      .filter(Boolean)
+  );
+  const currentOpenInvoiceMonth = getCurrentOpenInvoiceMonth({
+    today: parseReferenceDate(today),
+    diaFechamento: closingDay,
+    diaVencimento: dueDay,
+  });
   const totalsByInvoice = new Map<
     string,
     { total: number; paid: number; status: string }
@@ -203,6 +258,16 @@ export const calculateCardAvailableLimit = ({
       dueDay,
     });
     if (!invoiceMonth) return;
+
+    // Mensalidades/assinaturas futuras ainda não foram efetivamente cobradas
+    // pelo cartão. Compras parceladas, por outro lado, comprometem o limite
+    // desde a compra e por isso suas parcelas futuras continuam entrando.
+    if (
+      invoiceMonth > currentOpenInvoiceMonth &&
+      !isFutureInstallmentCommitment(transaction, invoiceInstallmentIds)
+    ) {
+      return;
+    }
 
     const current = ensureInvoice(invoiceMonth);
     current.total = roundMoney(

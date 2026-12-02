@@ -167,6 +167,7 @@ import {
   getCreditCardTransactionsByInvoiceMonth,
   sumCreditTransactionsAbs,
 } from "./app/credit/logic/creditTransactions";
+import { calculateCardAvailableLimit } from "./app/credit/logic/cardAvailableLimit";
 import {
   sortCardsByInvoicePriority,
   type CardInvoicePriorityInfo,
@@ -10571,6 +10572,20 @@ const selectedCc =
 const selectedCcCard =
   activeCreditCards.find((c) => c.id === selectedCreditCardId) ?? null;
 
+const selectedCcCardLimit = selectedCcCard
+  ? calculateCardAvailableLimit({
+      limit: Number(selectedCcCard.limite ?? 0),
+      cardId: String(selectedCcCard.id ?? ""),
+      closingDay: Number(selectedCcCard.diaFechamento ?? 1),
+      dueDay: Number(selectedCcCard.diaVencimento ?? 10),
+      transactions: transacoes as any[],
+      payments: pagamentosFatura as any[],
+      manualStatuses: faturasStatusManual as any[],
+      invoiceInstallments: parcelamentosFatura as any[],
+      today: getHojeLocal(),
+    })
+  : null;
+
 const currentHour = new Date().getHours();
 
 const greetingText =
@@ -13538,28 +13553,17 @@ const statusManualPorCiclo = new Map<string, string>();
 const isParceladaNoCicloAtual = statusManualCicloAtual === "parcelada";
 const isPagaNoCicloAtual = statusManualCicloAtual === "paga";
 
-          const totalComprometidoCartao = transacoesDoCartao.reduce((acc: number, t: any) => {
-            const cicloTx = inferirCicloDaTransacao(t);
-            const statusDoCiclo = String(statusManualPorCiclo.get(cicloTx) ?? "").toLowerCase();
-
-            if (statusDoCiclo === "parcelada") return acc;
-
-            return acc + Math.abs(Number((t as any)?.valor || 0));
-          }, 0);
-
-          const totalPagoNoCartao = roundMoney(
-            (pagamentosFatura ?? [])
-              .filter((p: any) => String(p?.cartaoId ?? "") === String(c.id))
-              .reduce((acc: number, p: any) => acc + Math.abs(Number(p?.valor || 0)), 0)
-          );
-
-          const valorComprometidoReal = roundMoney(
-            Math.max(0, totalComprometidoCartao - totalPagoNoCartao)
-          );
-
-          const limiteDisponivelReal = roundMoney(
-            Math.max(0, Number(c.limite ?? 0) - valorComprometidoReal)
-          );
+          const limiteDisponivelReal = calculateCardAvailableLimit({
+            limit: Number(c.limite ?? 0),
+            cardId: String(c.id ?? ""),
+            closingDay: Number(c.diaFechamento ?? 1),
+            dueDay: Number(c.diaVencimento ?? 10),
+            transactions: transacoes as any[],
+            payments: pagamentosFatura as any[],
+            manualStatuses: faturasStatusManual as any[],
+            invoiceInstallments: parcelamentosFatura as any[],
+            today: getHojeLocal(),
+          }).available;
 
           const totaisPorCiclo = new Map<string, { total: number; pago: number }>();
           const mesesFaturaDoCartao = new Set<string>();
@@ -14099,63 +14103,9 @@ if (selectedCreditCardId === c.id) {
                 gradientTo: selectedCcCard.gradientTo ?? "#4600ac",
                 categoria: selectedCcCard.categoria ?? "",
               }}
-              limiteDisponivelReal={Math.max(
-                0,
-                Number(selectedCcCard.limite ?? 0) -
-                  Math.max(
-                    0,
-                    creditItSelecionado.reduce((acc: number, t: Transaction) => {
-                      const ciclo = /^\d{4}-\d{2}$/.test(String((t as any)?.faturaMes ?? "").trim())
-                        ? String((t as any).faturaMes).trim()
-                        : (() => {
-                            const dataRaw = String((t as any)?.data ?? "").trim();
-                            const dataTx = dataRaw ? new Date(`${dataRaw}T12:00:00`) : null;
-                            if (!dataTx || Number.isNaN(dataTx.getTime())) return "";
-
-return getCardCycleMonthFromDate(
-  dataRaw,
-  Number(selectedCcCard.diaFechamento ?? 1),
-  Number(selectedCcCard.diaVencimento ?? 1)
-);
-                          })();
-
-                      const statusDoCiclo = String(
-                        (faturasStatusManual ?? []).find(
-                          (item: any) =>
-                            String(item?.cartaoId ?? "") === String(selectedCcCard.id) &&
-                            (() => {
-                              const value = String(item?.cicloKey ?? "").trim();
-                              if (!value) return "";
-
-                              if (/^\d{4}-\d{2}$/.test(value)) return value;
-
-                              if (value.includes("__")) {
-                                const parts = value.split("__");
-                                const endIso = String(parts[2] ?? "").trim();
-
-                                if (/^\d{4}-\d{2}-\d{2}$/.test(endIso)) {
-                                  const endDate = new Date(`${endIso}T12:00:00`);
-                                  if (!Number.isNaN(endDate.getTime())) {
-                                    endDate.setMonth(endDate.getMonth() + 1);
-                                    return `${endDate.getFullYear()}-${String(endDate.getMonth() + 1).padStart(2, "0")}`;
-                                  }
-                                }
-                              }
-
-                              return value;
-                            })() === ciclo
-                        )?.statusManual ?? ""
-                      ).toLowerCase();
-
-                      if (statusDoCiclo === "parcelada") return acc;
-
-                      return acc + Math.abs(Number(t.valor || 0));
-                    }, 0) -
-                      (pagamentosFatura ?? [])
-                        .filter((p: any) => String(p?.cartaoId ?? "") === String(selectedCcCard.id))
-                        .reduce((acc: number, p: any) => acc + Math.abs(Number(p?.valor || 0)), 0)
-                  )
-              )}
+              limiteDisponivelReal={
+                selectedCcCardLimit?.available ?? Number(selectedCcCard.limite ?? 0)
+              }
               transacoes={(transacoes as Transaction[]).map((t: Transaction) => ({ ...t, id: String(t.id) }))}
               contaPagamentoOptions={(profiles ?? []).map((p) => {
                 const banco = String(p.banco ?? "").trim();

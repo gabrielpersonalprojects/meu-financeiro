@@ -3,8 +3,10 @@ import test from "node:test";
 
 import {
   buildTransactionEditPersistenceUpdate,
+  findRecurringOccurrenceCollision,
   persistTransactionEditsSequentially,
 } from "../src/app/transactions/editPersistence";
+import { applyEditToTransactions } from "../src/app/transactions/useTransactionActions";
 
 test("edicao mensal bancaria preserva integralmente a conta PJ e o payload", () => {
   const update = buildTransactionEditPersistenceUpdate({
@@ -105,4 +107,94 @@ test("falha interrompe a serie antes de alterar mensalidades posteriores", async
   );
 
   assert.deepEqual(calls, ["atual", "dezembro"]);
+});
+
+test("editar somente o valor preserva as datas originais das mensalidades futuras", () => {
+  const transactions = [
+    {
+      id: "atual",
+      tipo: "receita",
+      valor: 16.67,
+      data: "2026-11-29",
+      descricao: "Stripe",
+      categoria: "FluxMoney",
+      contaId: "conta-pj",
+      tipoGasto: "fixo",
+      recorrenciaId: "stripe-mensal",
+      isRecorrente: true,
+      payload: { recorrenciaId: "stripe-mensal", isRecorrente: true },
+    },
+    {
+      id: "futura-no-mes",
+      tipo: "receita",
+      valor: 16.67,
+      data: "2026-11-30",
+      descricao: "Stripe",
+      categoria: "FluxMoney",
+      contaId: "conta-pj",
+      tipoGasto: "fixo",
+      recorrenciaId: "stripe-mensal",
+      isRecorrente: true,
+      payload: { recorrenciaId: "stripe-mensal", isRecorrente: true },
+    },
+    {
+      id: "dezembro",
+      tipo: "receita",
+      valor: 16.67,
+      data: "2026-12-29",
+      descricao: "Stripe",
+      categoria: "FluxMoney",
+      contaId: "conta-pj",
+      tipoGasto: "fixo",
+      recorrenciaId: "stripe-mensal",
+      isRecorrente: true,
+      payload: { recorrenciaId: "stripe-mensal", isRecorrente: true },
+    },
+  ];
+
+  const result = applyEditToTransactions(
+    transactions as any,
+    transactions[0] as any,
+    20,
+    "Stripe",
+    true,
+    "2026-11-29",
+    "FluxMoney"
+  );
+
+  assert.deepEqual(
+    result.map((transaction: any) => transaction.data),
+    ["2026-11-29", "2026-11-30", "2026-12-29"]
+  );
+  assert.deepEqual(
+    result.map((transaction: any) => transaction.valor),
+    [20, 20, 20]
+  );
+  assert.equal(findRecurringOccurrenceCollision(result as any), null);
+});
+
+test("detecta conflito de recorrencia antes do primeiro salvamento", () => {
+  const collision = findRecurringOccurrenceCollision([
+    {
+      id: "mensalidade-a",
+      tipo: "receita",
+      data: "2026-11-29",
+      contaId: "conta-pj",
+      payload: { recorrenciaId: "stripe-mensal", isRecorrente: true },
+    },
+    {
+      id: "mensalidade-b",
+      tipo: "receita",
+      data: "2026-11-29",
+      contaId: "conta-pj",
+      payload: { recorrenciaId: "stripe-mensal", isRecorrente: true },
+    },
+  ]);
+
+  assert.deepEqual(collision, {
+    recurrenceId: "stripe-mensal",
+    date: "2026-11-29",
+    firstTransactionId: "mensalidade-a",
+    secondTransactionId: "mensalidade-b",
+  });
 });

@@ -322,6 +322,11 @@ export function applyEditToTransactions(
   const editingOriginalDate = String(
     (editingTransaction as any)?.data ?? ""
   ).trim();
+  const recurringBankDateChanged =
+    String((editingTransaction as any)?.tipo ?? "").trim().toLowerCase() !==
+      "cartao_credito" &&
+    ISO_DATE_REGEX.test(nextData) &&
+    nextData !== editingOriginalDate;
   const creditCardDateChanged =
     String((editingTransaction as any)?.tipo ?? "").trim().toLowerCase() ===
       "cartao_credito" &&
@@ -415,6 +420,7 @@ const applyRelatedFutureFields = (
     creditCardDateUpdates.get(String((t as any)?.id ?? "")) || currentDateRaw;
 
   if (
+    recurringBankDateChanged &&
     !isCreditCardInstallment &&
     !creditCardDateUpdates.has(String((t as any)?.id ?? "")) &&
     /^\d{4}-\d{2}-\d{2}$/.test(currentDateRaw) &&

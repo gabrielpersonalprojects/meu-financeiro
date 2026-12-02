@@ -140,6 +140,7 @@ import {
 } from "./app/transactions/useTransactionActions";
 import {
   buildTransactionEditPersistenceUpdate,
+  findRecurringOccurrenceCollision,
   persistTransactionEditsSequentially,
 } from "./app/transactions/editPersistence";
 import { addMonthsClamped } from "./app/transactions/monthlyCalendar";
@@ -7946,6 +7947,20 @@ return {
           : {}),
       };
     });
+
+    const recurringOccurrenceCollision = findRecurringOccurrenceCollision(
+      listaEditada as any[]
+    );
+
+    if (recurringOccurrenceCollision) {
+      toastCompact(
+        `A alteração colocaria duas mensalidades da mesma série em ${formatarData(
+          recurringOccurrenceCollision.date
+        )}. Nenhum lançamento foi alterado.`,
+        "error"
+      );
+      return;
+    }
 
     const idsParaAtualizar = Array.from(editTargetIds);
 

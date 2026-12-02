@@ -69,3 +69,27 @@ export const sumCreditTransactionsAbs = (transactions: CreditTransactionUI[]) =>
     )
   );
 };
+
+export const sortCreditTransactionsByDateAscending = (
+  transactions: CreditTransactionUI[]
+) => {
+  return [...(transactions ?? [])].sort((a: any, b: any) => {
+    const dataA = String(a?.data ?? "").trim();
+    const dataB = String(b?.data ?? "").trim();
+
+    if (dataA !== dataB) {
+      if (!dataA) return 1;
+      if (!dataB) return -1;
+      return dataA.localeCompare(dataB);
+    }
+
+    const criadoA = Number(a?.criadoEm ?? 0);
+    const criadoB = Number(b?.criadoEm ?? 0);
+
+    if (criadoA !== criadoB) {
+      return criadoA - criadoB;
+    }
+
+    return String(a?.id ?? "").localeCompare(String(b?.id ?? ""));
+  });
+};

@@ -138,6 +138,10 @@ import {
   getCreditCardDateUpdates,
   isCreditCardInstallmentTransaction,
 } from "./app/transactions/useTransactionActions";
+import {
+  buildTransactionEditPersistenceUpdate,
+  persistTransactionEditsSequentially,
+} from "./app/transactions/editPersistence";
 import { addMonthsClamped } from "./app/transactions/monthlyCalendar";
 import {
   buildSemPrazoAlerts,
@@ -8041,25 +8045,25 @@ const buildPayloadForEditUpdate = (tx: any) => {
   };
 };
 
-    await Promise.all(
-      idsParaAtualizar.map(async (id) => {
-        const tx = mapaEditadas.get(id);
-        if (!tx) return;
+    await persistTransactionEditsSequentially({
+      transactionIds: idsParaAtualizar,
+      transactionById: mapaEditadas,
+      persistOne: async (id, tx: any) => {
+        const isCreditCard =
+          String(tx?.tipo ?? "").trim().toLowerCase() === "cartao_credito";
 
-        await updateTransactionById(id, userId, {
-          valor: Number(tx.valor ?? 0),
-          data: String(tx.data ?? ""),
-          descricao: String(tx.descricao ?? ""),
-          categoria:
-            typeof tx.categoria === "string"
-              ? tx.categoria
-              : String(tx.categoria?.nome ?? ""),
-          tag: String(tx.tag ?? ""),
-          pago: !!tx.pago,
-          payload: buildPayloadForEditUpdate(tx),
-        });
-      })
-    );
+        await updateTransactionById(
+          id,
+          userId,
+          buildTransactionEditPersistenceUpdate({
+            transaction: tx,
+            creditCardPayload: isCreditCard
+              ? buildPayloadForEditUpdate(tx)
+              : undefined,
+          })
+        );
+      },
+    });
 
     setTransacoes(listaEditada as any);
 

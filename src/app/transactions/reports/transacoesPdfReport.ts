@@ -1,5 +1,3 @@
-import html2pdf from "html2pdf.js";
-
 type PrintTransacoesPdfReportParams = {
   transacoes: any[];
   filtroMes: string;
@@ -591,7 +589,8 @@ const meta = [
         })
     )
   )
-    .then(() => {
+    .then(async () => {
+      const { default: html2pdf } = await import("html2pdf.js");
       const pdfOptions = {
         margin: 0,
         filename: `relatorio-transacoes-fluxmoney-${fileMonth}-${fileConta}.pdf`,

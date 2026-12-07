@@ -6,7 +6,16 @@ import toast, { Toaster } from "react-hot-toast";
 import AuthPage from "./components/AuthPage";
 import { supabase } from "./lib/supabase";
 import { useUI } from "./components/UIProvider";
-import { memo, startTransition, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  memo,
+  startTransition,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { FC, ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { mergeTransfers } from "./app/transactions/logic";
@@ -95,12 +104,20 @@ import { insertStatementImportBatch } from "./services/statementImportBatches";
 import { getHojeLocal } from "./domain/date";
 import { AppHeader } from "./components/AppHeader";
 import { AppHeaderNav } from "./components/layout/AppHeaderNav";
+import { AppMobileHeaderMenu } from "./components/layout/AppMobileHeaderMenu";
 import { runApplicationViewReset } from "./app/navigation/applicationViewReset";
+import {
+  getActiveTab,
+  setActiveTab,
+  useActiveTab,
+} from "./app/navigation/tabNavigationStore";
 import { FluxMoneyLogo } from "./components/FluxMoneyLogo";
 import NewTransactionCard from "./components/NewTransactionCard";
 import BufferedEditTransactionFields from "./components/BufferedEditTransactionFields";
-import GastosTab from "./components/tabs/GastosTab";
-import ProjecaoTab from "./components/tabs/ProjecaoTab";
+import {
+  BufferedAccountFields,
+  type AccountFieldsDraft,
+} from "./components/BufferedAccountFields";
 import TransacoesTab from "./components/tabs/TransacoesTab";
 import { useFilteredTransactions } from "./app/transactions/useFilteredTransactions";
 import { useTransactionTotals } from "./app/transactions/useTransactionTotals";
@@ -154,7 +171,6 @@ import {
 import CustomDropdown from "./components/CustomDropdown";
 import CustomDateInput from "./components/CustomDateInput";
 import { useCallback } from "react";
-import { CreditDashboard } from "./app/credit/CreditDashboard";
 import { renderContaOptionLabel } from "./components/renderContaOptionLabel";
 import { CreditCardVisual } from "./app/credit/CreditCardVisual";
 import { getCreditTransactionCardRef } from "./app/credit/logic/cardRefs";
@@ -395,28 +411,34 @@ const mergeSemPrazoPayloadMeta = (
 };
 
 type PreservedTabPanelProps = {
-  active: boolean;
+  tab: TabType;
   children: ReactNode;
 };
 
 type LazyPreservedTabPanelProps = {
-  active: boolean;
+  tab: TabType;
   render: () => ReactNode;
 };
 
 const PreservedTabPanel = memo(
-  ({ active, children }: PreservedTabPanelProps) => (
-    <div className={active ? "block" : "hidden"} aria-hidden={!active}>
-      {children}
-    </div>
-  ),
-  (previous, next) => !previous.active && !next.active
+  ({ tab, children }: PreservedTabPanelProps) => {
+    const active = useActiveTab() === tab;
+
+    return (
+      <div className={active ? "block" : "hidden"} aria-hidden={!active}>
+        {children}
+      </div>
+    );
+  },
+  (previous, next) =>
+    previous.tab === next.tab && getActiveTab() !== next.tab
 );
 
 PreservedTabPanel.displayName = "PreservedTabPanel";
 
 const LazyPreservedTabPanel = memo(
-  ({ active, render }: LazyPreservedTabPanelProps) => {
+  ({ tab, render }: LazyPreservedTabPanelProps) => {
+    const active = useActiveTab() === tab;
     const hasOpenedRef = useRef(active);
 
     if (active) {
@@ -429,10 +451,30 @@ const LazyPreservedTabPanel = memo(
       </div>
     );
   },
-  (previous, next) => !previous.active && !next.active
+  (previous, next) =>
+    previous.tab === next.tab && getActiveTab() !== next.tab
 );
 
 LazyPreservedTabPanel.displayName = "LazyPreservedTabPanel";
+
+const loadGastosTab = () => import("./components/tabs/GastosTab");
+const loadProjecaoTab = () => import("./components/tabs/ProjecaoTab");
+const loadCreditDashboard = () => import("./app/credit/CreditDashboard");
+
+const GastosTab = lazy(loadGastosTab);
+const ProjecaoTab = lazy(loadProjecaoTab);
+const CreditDashboard = lazy(() =>
+  loadCreditDashboard().then((module) => ({ default: module.CreditDashboard }))
+);
+
+const DeferredPanelFallback = () => (
+  <div
+    className="flex min-h-[260px] items-center justify-center text-sm font-semibold text-slate-500 dark:text-slate-400"
+    role="status"
+  >
+    Carregando…
+  </div>
+);
 
 /* =========================
    PARTE 2/3 — APP: STATES + EFFECTS + FUNÇÕES (SEM DUPLICAÇÃO)
@@ -453,6 +495,18 @@ const togglePagoInFlightRef = useRef<Set<string>>(new Set());
     const [isSubmittingTransaction, setIsSubmittingTransaction] = useState(false);
 const [ccTags, setCcTags] = useState<string[]>([]);
 const [showModalTag, setShowModalTag] = useState(false);
+
+useEffect(() => {
+  const preloadTimer = window.setTimeout(() => {
+    void Promise.allSettled([
+      loadGastosTab(),
+      loadProjecaoTab(),
+      loadCreditDashboard(),
+    ]);
+  }, 1800);
+
+  return () => window.clearTimeout(preloadTimer);
+}, []);
 const [novaTag, setNovaTag] = useState("");
 const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
 const [isAccountStatementImportOpen, setIsAccountStatementImportOpen] = useState(false);
@@ -1160,8 +1214,6 @@ const semPrazoRenewInFlightRef = useRef<Set<string>>(new Set());
 const semPrazoCancelInFlightRef = useRef<Set<string>>(new Set());
 const semPrazoDismissInFlightRef = useRef<Set<string>>(new Set());
 
-const [activeTab, setActiveTab] = useState<TabType>("transacoes");
-const [isMobileHeaderMenuOpen, setIsMobileHeaderMenuOpen] = useState(false);
 const [transacoesResetPageSignal, setTransacoesResetPageSignal] = useState(0);
 const [applicationViewResetSignal, setApplicationViewResetSignal] = useState(0);
 
@@ -1193,7 +1245,6 @@ const resetApplicationView = () => {
 
   runApplicationViewReset({
     closeOverlays: () => {
-      setIsMobileHeaderMenuOpen(false);
       setApplicationViewResetSignal((prev) => prev + 1);
       setConfirmState(null);
       setHelpMenuOpen(false);
@@ -1274,7 +1325,7 @@ const resetApplicationView = () => {
 };
 
 const handleHeaderTabChange = (tab: TabType) => {
-  setIsMobileHeaderMenuOpen(false);
+  const activeTab = getActiveTab();
 
   if (activeTab === "gastos" && tab !== "gastos") {
     setFiltroMesAnalise(getHojeLocal().substring(0, 7));
@@ -1468,6 +1519,23 @@ const dashboardPerformanceCacheRef = useRef<{
     installments: ParcelamentoFaturaApp[];
     payments: PagamentoFaturaApp[];
     manualStatuses: FaturaStatusManualApp[];
+    profileView: "geral" | "PF" | "PJ";
+    today: string;
+    result: any;
+  };
+  selectedCardLimit?: {
+    card: any;
+    transactions: Transaction[];
+    installments: ParcelamentoFaturaApp[];
+    payments: PagamentoFaturaApp[];
+    manualStatuses: FaturaStatusManualApp[];
+    today: string;
+    result: ReturnType<typeof calculateCardAvailableLimit>;
+  };
+  summaryLists?: {
+    transactions: Transaction[];
+    profiles: Profile[];
+    openExpenses: Transaction[];
     profileView: "geral" | "PF" | "PJ";
     today: string;
     result: any;
@@ -3709,6 +3777,21 @@ const [accLimiteCC, setAccLimiteCC] = useState("");
 const [accFechamentoCC, setAccFechamentoCC] = useState<number>(1);
 const [accVencimentoCC, setAccVencimentoCC] = useState<number>(10);
 const [accSaldoInicial, setAccSaldoInicial] = useState("");
+const accountFieldsDraftRef = useRef<AccountFieldsDraft>({
+  banco: "",
+  numeroConta: "",
+  numeroAgencia: "",
+  saldoInicial: "",
+});
+
+useEffect(() => {
+  accountFieldsDraftRef.current = {
+    banco: accBanco,
+    numeroConta: accNumeroConta,
+    numeroAgencia: accNumeroAgencia,
+    saldoInicial: accSaldoInicial,
+  };
+}, [accBanco, accNumeroConta, accNumeroAgencia, accSaldoInicial]);
 const [modoCentro, setModoCentro] = useState<"normal" | "credito">("normal");
 const hojeStr = getHojeLocal();
 
@@ -3880,15 +3963,16 @@ try {
 
 const handleConfirmAddAccount = async () => {
   if (isSavingAccount) return;
- const banco = accBanco.trim();
-  const numeroConta = accNumeroConta.trim();
-  const numeroAgencia = accNumeroAgencia.trim();
+  const accountDraft = accountFieldsDraftRef.current;
+  const banco = accountDraft.banco.trim();
+  const numeroConta = accountDraft.numeroConta.trim();
+  const numeroAgencia = accountDraft.numeroAgencia.trim();
 if (!editingProfileId && profiles.length >= 10) {
   toastCompact("Você atingiu o limite de 10 contas cadastradas.", "info");
   return;
 }
   const initialBalanceCents =
-  Number(String(accSaldoInicial || "").replace(/\D/g, "")) || 0;
+  Number(String(accountDraft.saldoInicial || "").replace(/\D/g, "")) || 0;
 
 // obrigatório só o banco
 if (!banco) {
@@ -3940,10 +4024,10 @@ if (editingProfileId) {
 
   try {
     const updatedRow = await updateAccountById(editingProfileId, userId, {
-      banco: accBanco.trim() || "Conta",
-      name: accBanco.trim() || "Conta",
-      numero_conta: accNumeroConta.trim(),
-      numero_agencia: accNumeroAgencia.trim(),
+      banco: banco || "Conta",
+      name: banco || "Conta",
+      numero_conta: numeroConta,
+      numero_agencia: numeroAgencia,
       perfil_conta: accPerfilConta,
       tipo_conta: accTipoConta,
       initial_balance_cents: initialBalanceCents,
@@ -10572,8 +10656,20 @@ const selectedCc =
 const selectedCcCard =
   activeCreditCards.find((c) => c.id === selectedCreditCardId) ?? null;
 
+const selectedCardLimitCache = dashboardPerformanceCacheRef.current.selectedCardLimit;
+const canReuseSelectedCardLimit =
+  !!selectedCcCard &&
+  selectedCardLimitCache?.card === selectedCcCard &&
+  selectedCardLimitCache?.transactions === transacoes &&
+  selectedCardLimitCache?.payments === pagamentosFatura &&
+  selectedCardLimitCache?.manualStatuses === faturasStatusManual &&
+  selectedCardLimitCache?.installments === parcelamentosFatura &&
+  selectedCardLimitCache?.today === getHojeLocal();
+
 const selectedCcCardLimit = selectedCcCard
-  ? calculateCardAvailableLimit({
+  ? canReuseSelectedCardLimit
+    ? selectedCardLimitCache.result
+    : calculateCardAvailableLimit({
       limit: Number(selectedCcCard.limite ?? 0),
       cardId: String(selectedCcCard.id ?? ""),
       closingDay: Number(selectedCcCard.diaFechamento ?? 1),
@@ -10585,6 +10681,18 @@ const selectedCcCardLimit = selectedCcCard
       today: getHojeLocal(),
     })
   : null;
+
+if (selectedCcCard && selectedCcCardLimit && !canReuseSelectedCardLimit) {
+  dashboardPerformanceCacheRef.current.selectedCardLimit = {
+    card: selectedCcCard,
+    transactions: transacoes,
+    payments: pagamentosFatura,
+    manualStatuses: faturasStatusManual,
+    installments: parcelamentosFatura,
+    today: getHojeLocal(),
+    result: selectedCcCardLimit,
+  };
+}
 
 const currentHour = new Date().getHours();
 
@@ -11139,112 +11247,132 @@ const resumoCartoesVencendoHojeLabel = formatResumoBRL(resumoCartoesVencendoHoje
 const resumoCartoesPendentesLabel = formatResumoBRL(resumoCartoesPendentesValor);
 const resumoCartoesAtrasadasLabel = formatResumoBRL(resumoCartoesAtrasadasValor);
 
-const isPagamentoDeFaturaResumo = (t: any) => {
-  const descricao = String(t?.descricao ?? "").trim().toLowerCase();
+const proximosVencimentosDias = 7;
+const cachedSummaryLists = dashboardPerformanceCacheRef.current.summaryLists;
+const canReuseSummaryLists =
+  cachedSummaryLists?.transactions === transacoes &&
+  cachedSummaryLists?.profiles === profiles &&
+  cachedSummaryLists?.openExpenses === despesasEmAberto &&
+  cachedSummaryLists?.profileView === resumoPerfilView &&
+  cachedSummaryLists?.today === hojeResumoStr;
 
-  const categoria = String(
-    typeof t?.categoria === "string"
-      ? t.categoria
-      : t?.categoria?.nome ?? t?.categoria?.label ?? t?.categoria?.value ?? ""
-  )
-    .trim()
-    .toLowerCase();
+const computeSummaryLists = () => {
+  const isPagamentoDeFaturaResumo = (t: any) => {
+    const descricao = String(t?.descricao ?? "").trim().toLowerCase();
+    const categoria = String(
+      typeof t?.categoria === "string"
+        ? t.categoria
+        : t?.categoria?.nome ?? t?.categoria?.label ?? t?.categoria?.value ?? ""
+    )
+      .trim()
+      .toLowerCase();
 
-  return /^fatura\s*:/.test(descricao) || categoria === "cartão de crédito";
-};
+    return /^fatura\s*:/.test(descricao) || categoria === "cartão de crédito";
+  };
 
-const despesasResumoLista = (despesasEmAberto ?? []).filter(
-  (t: any) => !isPagamentoDeFaturaResumo(t)
-);
-
-const pagamentosDeFaturaEmAtrasoResumo = (despesasEmAberto ?? [])
-  .filter((t: any) => isPagamentoDeFaturaResumo(t))
-  .filter((t: any) => {
-    const data = String(t?.data ?? "").trim();
-    return !!data && data < hojeResumoStr;
-  })
-  .map((t: any) => ({
-    cartaoId: String(t?.qualCartao ?? t?.cartaoId ?? t?.id ?? "").trim(),
-    ciclo: String(t?.data ?? "").trim(),
-    label: String(t?.descricao ?? "Fatura").trim(),
-    origem: "pagamento_fatura_revertido",
-    transacao: t,
-  }));
-
-const despesasVencendoHojeLista = despesasResumoLista
-  .filter((t: any) => String(t?.data ?? "").trim() === hojeResumoStr)
-  .sort((a: any, b: any) => String(a?.data ?? "").localeCompare(String(b?.data ?? "")));
-
-  const proximosVencimentosDias = 7;
-
-const limiteProximosVencimentosDate = new Date(hojeResumoDate);
-limiteProximosVencimentosDate.setDate(
-  hojeResumoDate.getDate() + proximosVencimentosDias
-);
-limiteProximosVencimentosDate.setHours(23, 59, 59, 999);
-
-const proximosVencimentosLista = despesasResumoLista
-  .filter((t: any) => {
-    const data = String(t?.data ?? "").trim();
-
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return false;
-    if (data <= hojeResumoStr) return false;
-
-    const dataVencimento = new Date(`${data}T00:00:00`);
-
-    return dataVencimento <= limiteProximosVencimentosDate;
-  })
-  .sort((a: any, b: any) =>
-    String(a?.data ?? "").localeCompare(String(b?.data ?? ""))
+  const despesasResumoLista = (despesasEmAberto ?? []).filter(
+    (t: any) => !isPagamentoDeFaturaResumo(t)
   );
 
-const despesasAtrasadasLista = despesasResumoLista
-  .filter((t: any) => {
-    const data = String(t?.data ?? "").trim();
-    return data < hojeResumoStr;
-  })
-  .sort((a: any, b: any) => String(a?.data ?? "").localeCompare(String(b?.data ?? "")));
+  const pagamentosDeFaturaEmAtrasoResumo = (despesasEmAberto ?? [])
+    .filter((t: any) => isPagamentoDeFaturaResumo(t))
+    .filter((t: any) => {
+      const data = String(t?.data ?? "").trim();
+      return !!data && data < hojeResumoStr;
+    })
+    .map((t: any) => ({
+      cartaoId: String(t?.qualCartao ?? t?.cartaoId ?? t?.id ?? "").trim(),
+      ciclo: String(t?.data ?? "").trim(),
+      label: String(t?.descricao ?? "Fatura").trim(),
+      origem: "pagamento_fatura_revertido",
+      transacao: t,
+    }));
+
+  const despesasVencendoHojeLista = despesasResumoLista
+    .filter((t: any) => String(t?.data ?? "").trim() === hojeResumoStr)
+    .sort((a: any, b: any) =>
+      String(a?.data ?? "").localeCompare(String(b?.data ?? ""))
+    );
+
+  const limiteProximosVencimentosDate = new Date(hojeResumoDate);
+  limiteProximosVencimentosDate.setDate(
+    hojeResumoDate.getDate() + proximosVencimentosDias
+  );
+  limiteProximosVencimentosDate.setHours(23, 59, 59, 999);
+
+  const proximosVencimentosLista = despesasResumoLista
+    .filter((t: any) => {
+      const data = String(t?.data ?? "").trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || data <= hojeResumoStr) return false;
+
+      return new Date(`${data}T00:00:00`) <= limiteProximosVencimentosDate;
+    })
+    .sort((a: any, b: any) =>
+      String(a?.data ?? "").localeCompare(String(b?.data ?? ""))
+    );
+
+  const despesasAtrasadasLista = despesasResumoLista
+    .filter((t: any) => String(t?.data ?? "").trim() < hojeResumoStr)
+    .sort((a: any, b: any) =>
+      String(a?.data ?? "").localeCompare(String(b?.data ?? ""))
+    );
 
   const receitasEmAbertoResumo = (transacoes ?? [])
-  .filter((t: any) => {
-    const tipo = String(t?.tipo ?? "").trim().toLowerCase();
-    if (tipo !== "receita") return false;
-    if (Boolean(t?.pago)) return false;
+    .filter((t: any) => {
+      if (String(t?.tipo ?? "").trim().toLowerCase() !== "receita") return false;
+      if (Boolean(t?.pago) || !String(t?.data ?? "").trim()) return false;
 
-    const data = String(t?.data ?? "").trim();
-    if (!data) return false;
+      const perfilTx =
+        String(t?.perfil ?? "").trim().toUpperCase() ||
+        resolvePerfilContaResumo(t?.profileId ?? t?.contaId ?? t?.qualConta ?? "");
 
-    const perfilTx =
-      String((t as any)?.perfil ?? "").trim().toUpperCase() ||
-      resolvePerfilContaResumo(
-        (t as any)?.profileId ??
-          (t as any)?.contaId ??
-          (t as any)?.qualConta ??
-          ""
-      );
+      return pertenceAoResumoPerfil(perfilTx);
+    })
+    .sort((a: any, b: any) =>
+      String(a?.data ?? "").localeCompare(String(b?.data ?? ""))
+    );
 
-    if (!pertenceAoResumoPerfil(perfilTx)) return false;
-
-    return true;
-  })
-  .sort((a: any, b: any) =>
-    String(a?.data ?? "").localeCompare(String(b?.data ?? ""))
+  const receitasVencendoHojeLista = receitasEmAbertoResumo.filter(
+    (t: any) => String(t?.data ?? "").trim() === hojeResumoStr
   );
-
-const receitasVencendoHojeLista = receitasEmAbertoResumo
-  .filter((t: any) => String(t?.data ?? "").trim() === hojeResumoStr)
-  .sort((a: any, b: any) =>
-    String(a?.data ?? "").localeCompare(String(b?.data ?? ""))
-  );
-
-const receitasAtrasadasLista = receitasEmAbertoResumo
-  .filter((t: any) => {
+  const receitasAtrasadasLista = receitasEmAbertoResumo.filter((t: any) => {
     const data = String(t?.data ?? "").trim();
     return !!data && data < hojeResumoStr;
-  })
-  .sort((a: any, b: any) =>
-    String(a?.data ?? "").localeCompare(String(b?.data ?? ""))
-  );
+  });
+
+  return {
+    pagamentosDeFaturaEmAtrasoResumo,
+    despesasVencendoHojeLista,
+    proximosVencimentosLista,
+    despesasAtrasadasLista,
+    receitasVencendoHojeLista,
+    receitasAtrasadasLista,
+  };
+};
+
+const summaryLists: ReturnType<typeof computeSummaryLists> = canReuseSummaryLists
+  ? cachedSummaryLists.result
+  : computeSummaryLists();
+
+if (!canReuseSummaryLists) {
+  dashboardPerformanceCacheRef.current.summaryLists = {
+    transactions: transacoes,
+    profiles,
+    openExpenses: despesasEmAberto,
+    profileView: resumoPerfilView,
+    today: hojeResumoStr,
+    result: summaryLists,
+  };
+}
+
+const {
+  pagamentosDeFaturaEmAtrasoResumo,
+  despesasVencendoHojeLista,
+  proximosVencimentosLista,
+  despesasAtrasadasLista,
+  receitasVencendoHojeLista,
+  receitasAtrasadasLista,
+} = summaryLists;
 
 const getResumoReceitaMeta = (t: any) => {
   const categoria = String(
@@ -12949,7 +13077,6 @@ containerStyle={{
 
   <div className="hidden md:block">
     <AppHeaderNav
-      activeTab={activeTab}
       onTabChange={handleHeaderTabChange}
       onHomeClick={resetApplicationView}
     />
@@ -12957,59 +13084,10 @@ containerStyle={{
 
   <div className="hidden min-w-[190px] md:block" />
 
-  <div className="absolute right-3 top-1/2 z-[90] flex -translate-y-1/2 items-center md:hidden">
-    <button
-      type="button"
-      onClick={() => setIsMobileHeaderMenuOpen((prev) => !prev)}
-      className="
-  inline-flex h-11 w-11 items-center justify-center rounded-2xl
-  border border-violet-200/80
-  bg-white/90 text-[#40009c]
-  shadow-[0_14px_35px_rgba(15,23,42,0.12)]
-  backdrop-blur-xl transition active:scale-[0.97]
-  dark:border-white/10 dark:bg-white/5 dark:text-white
-  dark:shadow-[0_14px_35px_rgba(0,0,0,0.18)]
-"
-      aria-label={isMobileHeaderMenuOpen ? "Fechar menu" : "Abrir menu"}
-      aria-expanded={isMobileHeaderMenuOpen}
-    >
-      {isMobileHeaderMenuOpen ? (
-        <X className="h-5 w-5" strokeWidth={2.2} />
-      ) : (
-        <Menu className="h-5 w-5" strokeWidth={2.2} />
-      )}
-    </button>
-
-    {isMobileHeaderMenuOpen && (
-      <div className="absolute right-0 top-14 z-[100] w-56 overflow-hidden rounded-3xl border border-white/10 bg-slate-950/95 p-2 shadow-[0_22px_60px_rgba(0,0,0,0.38)] backdrop-blur-2xl">
-        {[
-          { key: "transacoes", label: "Transações" },
-          { key: "cartoes", label: "Cartões" },
-          { key: "gastos", label: "Análise" },
-          { key: "projecao", label: "Projeção" },
-        ].map((item) => {
-          const active = activeTab === item.key;
-
-          return (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => handleHeaderTabChange(item.key as TabType)}
-              className={[
-                "flex h-11 w-full items-center justify-between rounded-2xl px-4 text-left text-sm font-bold transition",
-                active
-                  ? "bg-violet-600 text-white shadow-[0_14px_34px_rgba(109,40,217,0.28)]"
-                  : "text-slate-300 hover:bg-white/8 hover:text-white",
-              ].join(" ")}
-            >
-              <span>{item.label}</span>
-              {active && <span className="h-2 w-2 rounded-full bg-white" />}
-            </button>
-          );
-        })}
-      </div>
-    )}
-  </div>
+  <AppMobileHeaderMenu
+    onTabChange={handleHeaderTabChange}
+    resetSignal={applicationViewResetSignal}
+  />
 
 <div className="absolute right-3 hidden items-center gap-2 md:flex lg:right-4">
   <div ref={helpMenuRef} className="relative">
@@ -13091,7 +13169,7 @@ className={`lg:col-span-12 space-y-6 ${
 <div className="mt-8" />
 
 
-<LazyPreservedTabPanel active={activeTab === "cartoes"} render={() => (
+<LazyPreservedTabPanel tab="cartoes" render={() => (
   <div className="space-y-4">
 <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-3">
 {!isCcExpanded && !isCardsResumoOpen && (activeCreditCards ?? []).length > 0 && (
@@ -14083,6 +14161,7 @@ if (selectedCreditCardId === c.id) {
       <div className="space-y-4">
         {selectedCcCard ? (
           <div className={isCcExpanded ? "" : "hidden"}>
+            <Suspense fallback={<DeferredPanelFallback />}>
             <CreditDashboard
               initialMonth={creditJumpMonth}
               cartao={{
@@ -14379,6 +14458,7 @@ if (isUuid(String(id))) {
 }
               }}
             />
+            </Suspense>
           </div>
         ) : null}
       </div>
@@ -14386,7 +14466,7 @@ if (isUuid(String(id))) {
   </div>
 )} />
 
-<PreservedTabPanel active={activeTab === "transacoes"}>
+<PreservedTabPanel tab="transacoes">
   <TransacoesTab
     filtroMes={filtroMesTransacoes}
     setFiltroMes={setFiltroMesTransacoes}
@@ -14430,7 +14510,8 @@ stats={stats}
   />
 </PreservedTabPanel>
 
-<PreservedTabPanel active={activeTab === "gastos"}>
+<PreservedTabPanel tab="gastos">
+<Suspense fallback={<DeferredPanelFallback />}>
 <GastosTab
   spendingByCategoryData={spendingByCategoryData}
   spendingByCardData={spendingByCardData}
@@ -14442,9 +14523,11 @@ stats={stats}
   setFonteView={setAnaliseFonteView}
   isDarkMode={isDarkMode}
 />
+</Suspense>
 </PreservedTabPanel>
 
-<PreservedTabPanel active={activeTab === "projecao"}>
+<PreservedTabPanel tab="projecao">
+<Suspense fallback={<DeferredPanelFallback />}>
 <ProjecaoTab
   projection12Months={projection12Months}
   projectionMode={projectionMode}
@@ -14463,6 +14546,7 @@ stats={stats}
   preferencesErrorByProfile={projectionPreferencesErrorByProfile}
   viewResetSignal={applicationViewResetSignal}
 />
+</Suspense>
 </PreservedTabPanel>
   </div>
 
@@ -16072,78 +16156,19 @@ accPerfilConta === "PJ"
           />
         </div>
 
-        {/* Banco / Conta / Agência */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-          <div className="md:col-span-1">
-<label className="block text-xs font-bold text-slate-500 uppercase mb-1.5 dark:text-slate-400">
-  Banco <span className="text-violet-600 dark:text-violet-400">*</span>
-</label>
-            <input
-              value={accBanco}
-              onChange={(e) =>
-                setAccBanco(e.target.value.replace(/[^a-zA-Z0-9À-ÿ\s]/g, ""))
-              }
-              placeholder="Ex: Nubank"
-              className="w-full px-3 py-2 rounded-lg text-sm border border-slate-300 bg-slate-50 text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-100"
-            />
-          </div>
-
-          <div className="md:col-span-1">
-            <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5 dark:text-slate-400">
-              Nº Conta
-            </label>
-            <input
-              value={accNumeroConta}
-              onChange={(e) => setAccNumeroConta(e.target.value.replace(/\D/g, ""))}
-              inputMode="numeric"
-              pattern="[0-9]*"
-              placeholder="12345-6"
-              className="w-full px-3 py-2 rounded-lg text-sm border border-slate-300 bg-slate-50 text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-100"
-            />
-          </div>
-
-          <div className="md:col-span-1 max-w-[170px]">
-            <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5 dark:text-slate-400">
-              Nº Agência
-            </label>
-            <input
-              value={accNumeroAgencia}
-              onChange={(e) => setAccNumeroAgencia(e.target.value.replace(/\D/g, ""))}
-              inputMode="numeric"
-              pattern="[0-9]*"
-              placeholder="0001"
-              className="w-full px-3 py-2 rounded-lg text-sm border border-slate-300 bg-slate-50 text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-100"
-            />
-          </div>
-
-          {/* Saldo inicial */}
-          <div className="mt-2 md:col-span-1 max-w-[160px]">
-            <label className="block text-xs font-bold text-slate-500 uppercase mb-2 dark:text-slate-400">
-              Saldo inicial
-            </label>
-
-            <input
-              value={accSaldoInicial}
-              onChange={(e) =>
-                setAccSaldoInicial(formatBRLFromAnyInput(e.target.value))
-              }
-              onFocus={(e) => !!!editingProfileId && e.currentTarget.select()}
-              onClick={(e) => !!!editingProfileId && e.currentTarget.select()}
-              placeholder="R$ 0,00"
-              inputMode="numeric"
-              readOnly={!!editingProfileId}
-className={`w-full px-3 py-2 rounded-lg text-sm border border-slate-300 bg-slate-50 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-slate-900/40 dark:border-slate-700 ${
-  !!editingProfileId ? "opacity-80 cursor-not-allowed" : ""
-}`}
-            />
-
-{!!!editingProfileId && (
-  <p className="mt-1.5 text-[12px] leading-4 text-rose-500 whitespace-nowrap">
-    Este "Saldo Inicial" não poderá ser editado depois.
-  </p>
-)}
-          </div>
-        </div>
+        <BufferedAccountFields
+          key={editingProfileId ?? "new-account"}
+          initialDraft={{
+            banco: accBanco,
+            numeroConta: accNumeroConta,
+            numeroAgencia: accNumeroAgencia,
+            saldoInicial: accSaldoInicial,
+          }}
+          editing={!!editingProfileId}
+          onDraftChange={(draft) => {
+            accountFieldsDraftRef.current = draft;
+          }}
+        />
       </div>
     )}
 

@@ -59,14 +59,15 @@ test("resumo reutiliza cálculos bancários e de cartões em rerenders visuais",
 test("abas inativas preservam estado sem rerenderizar conteúdo oculto", () => {
   const source = readFileSync("src/App.tsx", "utf8");
   const panels = source.match(
-    /<PreservedTabPanel active=\{activeTab === "(?:transacoes|gastos|projecao)"\}>/g
+    /<PreservedTabPanel tab="(?:transacoes|gastos|projecao)">/g
   );
 
   assert.equal(panels?.length, 3);
   assert.match(
     source,
-    /\(previous, next\) => !previous\.active && !next\.active/
+    /previous\.tab === next\.tab && getActiveTab\(\) !== next\.tab/
   );
+  assert.match(source, /const active = useActiveTab\(\) === tab/);
   assert.match(source, /aria-hidden=\{!active\}/);
   assert.doesNotMatch(
     source,
@@ -106,7 +107,57 @@ test("cartões montam sob demanda e permanecem preservados após a primeira aber
   assert.match(source, /const hasOpenedRef = useRef\(active\)/);
   assert.match(
     source,
-    /<LazyPreservedTabPanel active=\{activeTab === "cartoes"\} render=\{\(\) => \(/
+    /<LazyPreservedTabPanel tab="cartoes" render=\{\(\) => \(/
   );
   assert.doesNotMatch(source, /\{activeTab === "cartoes" && \(/);
+});
+
+test("troca de aba usa store externo e não invalida o App inteiro", () => {
+  const appSource = readFileSync("src/App.tsx", "utf8");
+  const storeSource = readFileSync(
+    "src/app/navigation/tabNavigationStore.ts",
+    "utf8"
+  );
+  const headerSource = readFileSync(
+    "src/components/layout/AppHeaderNav.tsx",
+    "utf8"
+  );
+
+  assert.doesNotMatch(appSource, /useState<TabType>\("transacoes"\)/);
+  assert.match(storeSource, /useSyncExternalStore/);
+  assert.match(storeSource, /if \(nextTab === activeTab\) return/);
+  assert.match(headerSource, /const activeTab = useActiveTab\(\)/);
+});
+
+test("campos da conta mantêm digitação fora do estado do App", () => {
+  const appSource = readFileSync("src/App.tsx", "utf8");
+  const fieldsSource = readFileSync(
+    "src/components/BufferedAccountFields.tsx",
+    "utf8"
+  );
+
+  assert.match(appSource, /<BufferedAccountFields/);
+  assert.match(appSource, /const accountDraft = accountFieldsDraftRef\.current/);
+  assert.doesNotMatch(appSource, /onChange=\{\(e\) => setAccBanco/);
+  assert.match(fieldsSource, /const \[draft, setDraft\] = useState\(initialDraft\)/);
+});
+
+test("gráficos, cartões detalhados e PDF ficam fora do bundle inicial", () => {
+  const appSource = readFileSync("src/App.tsx", "utf8");
+  const transactionPdfSource = readFileSync(
+    "src/app/transactions/reports/transacoesPdfReport.ts",
+    "utf8"
+  );
+  const cardsPdfSource = readFileSync(
+    "src/app/credit/reports/cardsResumoPdfReport.ts",
+    "utf8"
+  );
+
+  assert.match(appSource, /const loadGastosTab = \(\) => import\(/);
+  assert.match(appSource, /const loadProjecaoTab = \(\) => import\(/);
+  assert.match(appSource, /const loadCreditDashboard = \(\) => import\(/);
+  assert.doesNotMatch(appSource, /import GastosTab from/);
+  assert.doesNotMatch(appSource, /import ProjecaoTab from/);
+  assert.match(transactionPdfSource, /await import\("html2pdf\.js"\)/);
+  assert.match(cardsPdfSource, /await import\("html2pdf\.js"\)/);
 });

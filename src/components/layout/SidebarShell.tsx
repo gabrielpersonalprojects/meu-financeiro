@@ -270,7 +270,7 @@ export default function SidebarShell({
 
       {/* SIDEBAR DESKTOP */}
       <aside
-className={`hidden md:flex fixed left-0 top-0 z-[80] h-[100dvh] max-h-[100dvh] flex-col overflow-hidden border-r border-slate-200 bg-white transition-[width] duration-150 ease-out dark:border-white/10 dark:bg-slate-900 ${
+className={`hidden md:flex fixed left-0 top-0 z-[80] h-[100dvh] max-h-[100dvh] flex-col overflow-hidden border-r border-slate-200 bg-white [contain:layout_paint] dark:border-white/10 dark:bg-slate-900 ${
   sidebarExpanded ? "w-72" : "w-24"
 }`}
         onMouseEnter={() => setIsHovered(true)}
@@ -312,7 +312,7 @@ className={`hidden md:flex fixed left-0 top-0 z-[80] h-[100dvh] max-h-[100dvh] f
 <span className="flex min-w-[24px] justify-center">{item.icon}</span>
 
 <span
-  className={`overflow-hidden whitespace-nowrap text-[14px] font-normal tracking-[-0.01em] transition-[max-width,opacity] duration-150 ease-out ${
+  className={`overflow-hidden whitespace-nowrap text-[14px] font-normal tracking-[-0.01em] ${
     sidebarExpanded ? "max-w-[180px] opacity-100" : "max-w-0 opacity-0"
   }`}
 >
@@ -358,7 +358,7 @@ className={`hidden md:flex fixed left-0 top-0 z-[80] h-[100dvh] max-h-[100dvh] f
   </a>
 
   <div
-    className={`overflow-hidden transition-[max-width,opacity] duration-150 ease-out ${
+    className={`overflow-hidden ${
       sidebarExpanded ? "max-w-[170px] opacity-100" : "max-w-0 opacity-0"
     }`}
   >

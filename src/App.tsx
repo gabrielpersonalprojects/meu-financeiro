@@ -7,10 +7,7 @@ import AuthPage from "./components/AuthPage";
 import { supabase } from "./lib/supabase";
 import { useUI } from "./components/UIProvider";
 import {
-  lazy,
-  memo,
   startTransition,
-  Suspense,
   useEffect,
   useMemo,
   useRef,
@@ -119,6 +116,9 @@ import {
   type AccountFieldsDraft,
 } from "./components/BufferedAccountFields";
 import TransacoesTab from "./components/tabs/TransacoesTab";
+import GastosTab from "./components/tabs/GastosTab";
+import ProjecaoTab from "./components/tabs/ProjecaoTab";
+import { CreditDashboard } from "./app/credit/CreditDashboard";
 import { useFilteredTransactions } from "./app/transactions/useFilteredTransactions";
 import { useTransactionTotals } from "./app/transactions/useTransactionTotals";
 import { getResumoFlags } from "./app/transactions/resumoFlags";
@@ -410,71 +410,15 @@ const mergeSemPrazoPayloadMeta = (
 
 };
 
-type PreservedTabPanelProps = {
+type ActiveTabPanelProps = {
   tab: TabType;
   children: ReactNode;
 };
 
-type LazyPreservedTabPanelProps = {
-  tab: TabType;
-  render: () => ReactNode;
+const ActiveTabPanel = ({ tab, children }: ActiveTabPanelProps) => {
+  const activeTab = useActiveTab();
+  return activeTab === tab ? <>{children}</> : null;
 };
-
-const PreservedTabPanel = memo(
-  ({ tab, children }: PreservedTabPanelProps) => {
-    const active = useActiveTab() === tab;
-
-    return (
-      <div className={active ? "block" : "hidden"} aria-hidden={!active}>
-        {children}
-      </div>
-    );
-  },
-  (previous, next) =>
-    previous.tab === next.tab && getActiveTab() !== next.tab
-);
-
-PreservedTabPanel.displayName = "PreservedTabPanel";
-
-const LazyPreservedTabPanel = memo(
-  ({ tab, render }: LazyPreservedTabPanelProps) => {
-    const active = useActiveTab() === tab;
-    const hasOpenedRef = useRef(active);
-
-    if (active) {
-      hasOpenedRef.current = true;
-    }
-
-    return (
-      <div className={active ? "block" : "hidden"} aria-hidden={!active}>
-        {hasOpenedRef.current ? render() : null}
-      </div>
-    );
-  },
-  (previous, next) =>
-    previous.tab === next.tab && getActiveTab() !== next.tab
-);
-
-LazyPreservedTabPanel.displayName = "LazyPreservedTabPanel";
-
-const loadGastosTab = () => import("./components/tabs/GastosTab");
-const loadProjecaoTab = () => import("./components/tabs/ProjecaoTab");
-const loadCreditDashboard = () => import("./app/credit/CreditDashboard");
-
-const GastosTab = lazy(loadGastosTab);
-const ProjecaoTab = lazy(loadProjecaoTab);
-const CreditDashboard = lazy(() =>
-  loadCreditDashboard().then((module) => ({ default: module.CreditDashboard }))
-);
-
-const DeferredPanelFallback = () => (
-  <div
-    className="flex min-h-[260px] items-center justify-center text-sm font-semibold text-slate-500 dark:text-slate-400"
-    role="status"
-  >
-    Carregando…
-  </div>
-);
 
 /* =========================
    PARTE 2/3 — APP: STATES + EFFECTS + FUNÇÕES (SEM DUPLICAÇÃO)
@@ -495,18 +439,6 @@ const togglePagoInFlightRef = useRef<Set<string>>(new Set());
     const [isSubmittingTransaction, setIsSubmittingTransaction] = useState(false);
 const [ccTags, setCcTags] = useState<string[]>([]);
 const [showModalTag, setShowModalTag] = useState(false);
-
-useEffect(() => {
-  const preloadTimer = window.setTimeout(() => {
-    void Promise.allSettled([
-      loadGastosTab(),
-      loadProjecaoTab(),
-      loadCreditDashboard(),
-    ]);
-  }, 1800);
-
-  return () => window.clearTimeout(preloadTimer);
-}, []);
 const [novaTag, setNovaTag] = useState("");
 const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
 const [isAccountStatementImportOpen, setIsAccountStatementImportOpen] = useState(false);
@@ -10083,6 +10015,31 @@ const creditItSelecionado = useMemo<Transaction[]>(() => {
     .sort((a, b) => String(b.data).localeCompare(String(a.data)));
 }, [transacoes, selectedCreditCardId]);
 
+const creditDashboardTransactions = useMemo(
+  () =>
+    (transacoes as Transaction[]).map((transaction: Transaction) => ({
+      ...transaction,
+      id: String(transaction.id),
+    })),
+  [transacoes]
+);
+
+const creditDashboardAccountOptions = useMemo(
+  () =>
+    (profiles ?? []).map((profile) => {
+      const banco = String(profile.banco ?? "").trim();
+      const nome = String(profile.name ?? "").trim();
+      const perfil = String(profile.perfilConta ?? "").trim();
+      const labelBase = banco || nome || "Conta";
+
+      return {
+        value: String(profile.id),
+        label: perfil ? `${labelBase} (${perfil})` : labelBase,
+      };
+    }),
+  [profiles]
+);
+
 useEffect(() => {
   let isMounted = true;
 
@@ -13169,7 +13126,7 @@ className={`lg:col-span-12 space-y-6 ${
 <div className="mt-8" />
 
 
-<LazyPreservedTabPanel tab="cartoes" render={() => (
+<ActiveTabPanel tab="cartoes">
   <div className="space-y-4">
 <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-3">
 {!isCcExpanded && !isCardsResumoOpen && (activeCreditCards ?? []).length > 0 && (
@@ -14161,7 +14118,6 @@ if (selectedCreditCardId === c.id) {
       <div className="space-y-4">
         {selectedCcCard ? (
           <div className={isCcExpanded ? "" : "hidden"}>
-            <Suspense fallback={<DeferredPanelFallback />}>
             <CreditDashboard
               initialMonth={creditJumpMonth}
               cartao={{
@@ -14185,20 +14141,8 @@ if (selectedCreditCardId === c.id) {
               limiteDisponivelReal={
                 selectedCcCardLimit?.available ?? Number(selectedCcCard.limite ?? 0)
               }
-              transacoes={(transacoes as Transaction[]).map((t: Transaction) => ({ ...t, id: String(t.id) }))}
-              contaPagamentoOptions={(profiles ?? []).map((p) => {
-                const banco = String(p.banco ?? "").trim();
-                const nome = String(p.name ?? "").trim();
-                const perfil = String(p.perfilConta ?? "").trim();
-
-                const labelBase = banco || nome || "Conta";
-                const label = perfil ? `${labelBase} (${perfil})` : labelBase;
-
-                return {
-                  value: String(p.id),
-                  label,
-                };
-              })}
+              transacoes={creditDashboardTransactions}
+              contaPagamentoOptions={creditDashboardAccountOptions}
               faturasStatusManual={faturasStatusManual}
               parcelamentosFatura={parcelamentosFatura}
               onCancelarParcelamentoFatura={({ cartaoId, cicloKey, parcelamentoFaturaId }) =>
@@ -14458,15 +14402,14 @@ if (isUuid(String(id))) {
 }
               }}
             />
-            </Suspense>
           </div>
         ) : null}
       </div>
     )}
   </div>
-)} />
+  </ActiveTabPanel>
 
-<PreservedTabPanel tab="transacoes">
+<ActiveTabPanel tab="transacoes">
   <TransacoesTab
     filtroMes={filtroMesTransacoes}
     setFiltroMes={setFiltroMesTransacoes}
@@ -14508,10 +14451,9 @@ mostrarReceitasResumo={mostrarReceitasResumo}
 stats={stats}
     resetPaginationSignal={transacoesResetPageSignal}
   />
-</PreservedTabPanel>
+</ActiveTabPanel>
 
-<PreservedTabPanel tab="gastos">
-<Suspense fallback={<DeferredPanelFallback />}>
+<ActiveTabPanel tab="gastos">
 <GastosTab
   spendingByCategoryData={spendingByCategoryData}
   spendingByCardData={spendingByCardData}
@@ -14523,11 +14465,9 @@ stats={stats}
   setFonteView={setAnaliseFonteView}
   isDarkMode={isDarkMode}
 />
-</Suspense>
-</PreservedTabPanel>
+</ActiveTabPanel>
 
-<PreservedTabPanel tab="projecao">
-<Suspense fallback={<DeferredPanelFallback />}>
+<ActiveTabPanel tab="projecao">
 <ProjecaoTab
   projection12Months={projection12Months}
   projectionMode={projectionMode}
@@ -14546,8 +14486,7 @@ stats={stats}
   preferencesErrorByProfile={projectionPreferencesErrorByProfile}
   viewResetSignal={applicationViewResetSignal}
 />
-</Suspense>
-</PreservedTabPanel>
+</ActiveTabPanel>
   </div>
 
           </>

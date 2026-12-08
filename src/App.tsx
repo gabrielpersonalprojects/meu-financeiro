@@ -420,6 +420,17 @@ const ActiveTabPanel = ({ tab, children }: ActiveTabPanelProps) => {
   return activeTab === tab ? <>{children}</> : null;
 };
 
+const TransactionsTabPanel = ({ children }: { children: ReactNode }) => {
+  const activeTab = useActiveTab();
+  const active = activeTab === "transacoes";
+
+  return (
+    <div className={active ? "block" : "hidden"} aria-hidden={!active}>
+      {children}
+    </div>
+  );
+};
+
 /* =========================
    PARTE 2/3 — APP: STATES + EFFECTS + FUNÇÕES (SEM DUPLICAÇÃO)
    Cole esta parte logo abaixo da PARTE 1/3.
@@ -1175,7 +1186,16 @@ const resetApplicationView = () => {
   const favoriteId = String(favoriteAccountId ?? "").trim();
   const currentMonth = getHojeLocal().substring(0, 7);
 
-  runApplicationViewReset({
+  scrollPorAbaRef.current = {
+    transacoes: 0,
+    cartoes: 0,
+    gastos: 0,
+    projecao: 0,
+  };
+  setActiveTab("transacoes");
+  window.scrollTo({ top: 0, behavior: "auto" });
+
+  window.setTimeout(() => runApplicationViewReset({
     closeOverlays: () => {
       setApplicationViewResetSignal((prev) => prev + 1);
       setConfirmState(null);
@@ -1244,16 +1264,9 @@ const resetApplicationView = () => {
       setProjecaoPerfilView("geral");
     },
     navigateHome: () => {
-      scrollPorAbaRef.current = {
-        transacoes: 0,
-        cartoes: 0,
-        gastos: 0,
-        projecao: 0,
-      };
-      setActiveTab("transacoes");
-      window.scrollTo({ top: 0, behavior: "auto" });
+      // A troca visual já ocorreu antes dos resets secundários.
     },
-  });
+  }), 0);
 };
 
 const handleHeaderTabChange = (tab: TabType) => {
@@ -14409,7 +14422,7 @@ if (isUuid(String(id))) {
   </div>
   </ActiveTabPanel>
 
-<ActiveTabPanel tab="transacoes">
+<TransactionsTabPanel>
   <TransacoesTab
     filtroMes={filtroMesTransacoes}
     setFiltroMes={setFiltroMesTransacoes}
@@ -14451,7 +14464,7 @@ mostrarReceitasResumo={mostrarReceitasResumo}
 stats={stats}
     resetPaginationSignal={transacoesResetPageSignal}
   />
-</ActiveTabPanel>
+</TransactionsTabPanel>
 
 <ActiveTabPanel tab="gastos">
 <GastosTab

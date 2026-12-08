@@ -56,16 +56,18 @@ test("resumo reutiliza cálculos bancários e de cartões em rerenders visuais",
   );
 });
 
-test("somente a aba ativa permanece montada", () => {
+test("transações permanece aquecida e as demais abas montam sob demanda", () => {
   const source = readFileSync("src/App.tsx", "utf8");
   const panels = source.match(
-    /<ActiveTabPanel tab="(?:cartoes|transacoes|gastos|projecao)">/g
+    /<ActiveTabPanel tab="(?:cartoes|gastos|projecao)">/g
   );
 
-  assert.equal(panels?.length, 4);
+  assert.equal(panels?.length, 3);
   assert.match(source, /return activeTab === tab \? <>\{children\}<\/> : null/);
+  assert.match(source, /<TransactionsTabPanel>/);
+  assert.match(source, /className=\{active \? "block" : "hidden"\}/);
+  assert.match(source, /aria-hidden=\{!active\}/);
   assert.doesNotMatch(source, /PreservedTabPanel/);
-  assert.doesNotMatch(source, /aria-hidden=\{!active\}/);
 });
 
 test("navegação visual responde imediatamente e evita animações amplas", () => {
@@ -86,6 +88,8 @@ test("navegação visual responde imediatamente e evita animações amplas", () 
   );
   assert.doesNotMatch(sidebarSource, /transition-\[width\]/);
   assert.match(sidebarSource, /\[contain:layout_paint\]/);
+  assert.match(sidebarSource, /transition-\[clip-path\] duration-75/);
+  assert.doesNotMatch(sidebarSource, /setIsHovered|setIsPinnedOpen/);
   assert.match(
     sidebarSource,
     /transition-transform duration-150 ease-out will-change-transform/

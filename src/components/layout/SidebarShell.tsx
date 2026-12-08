@@ -196,15 +196,12 @@ export default function SidebarShell({
   viewResetSignal = 0,
 }: SidebarShellProps) {
 
-  const [isHovered, setIsHovered] = useState(false);
-  const [isPinnedOpen, setIsPinnedOpen] = useState(false);
   const [activePanel, setActivePanel] = useState<SidebarPanelKey>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isDesktopViewport, setIsDesktopViewport] = useState(() =>
     typeof window === "undefined" ? true : window.matchMedia("(min-width: 768px)").matches
   );
 
-  const sidebarExpanded = isHovered || isPinnedOpen;
   const panelOpen = activePanel !== null;
 
    const { greeting, iconSrc: greetingIconSrc, iconAlt: greetingIconAlt } = getGreetingMeta();
@@ -212,8 +209,6 @@ export default function SidebarShell({
 
   const closeAll = () => {
     setActivePanel(null);
-    setIsPinnedOpen(false);
-    setIsHovered(false);
     setMobileMenuOpen(false);
   };
 
@@ -270,11 +265,7 @@ export default function SidebarShell({
 
       {/* SIDEBAR DESKTOP */}
       <aside
-className={`hidden md:flex fixed left-0 top-0 z-[80] h-[100dvh] max-h-[100dvh] flex-col overflow-hidden border-r border-slate-200 bg-white transition-[width] duration-150 ease-out dark:border-white/10 dark:bg-slate-900 ${
-  sidebarExpanded ? "w-72" : "w-24"
-}`}
-        onMouseEnter={() => setIsHovered(true)}
-        onMouseLeave={() => setIsHovered(false)}
+className="group/sidebar fixed left-0 top-0 z-[80] hidden h-[100dvh] max-h-[100dvh] w-24 flex-col overflow-hidden border-r border-slate-200 bg-white [contain:layout_paint] hover:w-72 md:flex dark:border-white/10 dark:bg-slate-900"
       >
 
 
@@ -292,18 +283,15 @@ className={`hidden md:flex fixed left-0 top-0 z-[80] h-[100dvh] max-h-[100dvh] f
 
                   if (isModalItem) {
                     setActivePanel(null);
-                    setIsPinnedOpen(false);
-                    setIsHovered(false);
                     onPanelOpen?.(item.key);
                     return;
                   }
 
                   setActivePanel(item.key);
-                  setIsPinnedOpen(false);
-                  setIsHovered(false);
-                  onPanelOpen?.(item.key);
+                  window.setTimeout(() => onPanelOpen?.(item.key), 0);
                 }}
-               className={`relative flex h-14 items-center gap-4 rounded-2xl px-4 text-left transition-colors duration-100 ${
+               title={item.label}
+               className={`relative flex h-14 items-center gap-4 rounded-2xl px-4 text-left transition-none ${
                   active
                     ? "bg-[#40009c] text-white shadow-sm"
                     : "text-slate-700 hover:bg-[#40009c]/8 hover:text-[#40009c] dark:text-slate-200 dark:hover:bg-[#40009c]/15 dark:hover:text-white"
@@ -311,19 +299,13 @@ className={`hidden md:flex fixed left-0 top-0 z-[80] h-[100dvh] max-h-[100dvh] f
               >
 <span className="flex min-w-[24px] justify-center">{item.icon}</span>
 
-<span
-  className={`overflow-hidden whitespace-nowrap text-[14px] font-normal tracking-[-0.01em] transition-[max-width,opacity] duration-150 ease-out ${
-    sidebarExpanded ? "max-w-[180px] opacity-100" : "max-w-0 opacity-0"
-  }`}
->
+<span className="hidden whitespace-nowrap text-[14px] font-normal tracking-[-0.01em] group-hover/sidebar:inline">
   {item.label}
 </span>
 
 {item.key === "resumo" && resumoAlertsCount > 0 && (
   <span
-    className={`absolute flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-white/15 bg-[#4c12b3] px-1.5 text-[10px] font-semibold text-white shadow-[0_6px_14px_rgba(76,18,179,0.28)] ${
-      sidebarExpanded ? "right-4 top-[18px]" : "right-[10px] top-[10px]"
-    }`}
+    className="absolute left-[38px] top-[7px] flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-white/15 bg-[#4c12b3] px-1.5 text-[10px] font-semibold text-white shadow-[0_6px_14px_rgba(76,18,179,0.28)] group-hover/sidebar:left-auto group-hover/sidebar:right-4 group-hover/sidebar:top-[18px]"
   >
     {resumoAlertsCount > 99 ? "99+" : resumoAlertsCount}
   </span>
@@ -331,9 +313,7 @@ className={`hidden md:flex fixed left-0 top-0 z-[80] h-[100dvh] max-h-[100dvh] f
 
 {item.key === "notificacoes" && unreadNotificationsCount > 0 && (
   <span
-    className={`absolute flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#6d28d9] px-1.5 text-[11px] font-semibold text-white shadow-sm ${
-      sidebarExpanded ? "right-4 top-4" : "right-2 top-2"
-    }`}
+    className="absolute left-[38px] top-[6px] flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#6d28d9] px-1.5 text-[11px] font-semibold text-white shadow-sm group-hover/sidebar:left-auto group-hover/sidebar:right-4 group-hover/sidebar:top-4"
   >
     {unreadNotificationsCount > 99 ? "99+" : unreadNotificationsCount}
   </span>
@@ -342,7 +322,7 @@ className={`hidden md:flex fixed left-0 top-0 z-[80] h-[100dvh] max-h-[100dvh] f
             );
           })}
         </nav>
-<div className="mt-auto flex h-[88px] shrink-0 items-center justify-center border-t border-slate-200/70 px-4 dark:border-white/10">
+<div className="mt-auto flex h-[88px] shrink-0 items-center justify-start border-t border-slate-200/70 px-8 dark:border-white/10">
 <div className="flex items-center gap-2">
 <a
   href="https://app.fluxmoneyapp.com.br"
@@ -357,11 +337,7 @@ className={`hidden md:flex fixed left-0 top-0 z-[80] h-[100dvh] max-h-[100dvh] f
     />
   </a>
 
-  <div
-    className={`overflow-hidden transition-[max-width,opacity] duration-150 ease-out ${
-      sidebarExpanded ? "max-w-[170px] opacity-100" : "max-w-0 opacity-0"
-    }`}
-  >
+  <div className="hidden overflow-hidden group-hover/sidebar:block">
     <div className="whitespace-nowrap text-[12px] leading-none font-semibold tracking-[-0.02em] text-[#40009c] dark:text-white">
       conta logada
     </div>
@@ -491,7 +467,7 @@ className={`hidden md:flex fixed left-0 top-0 z-[80] h-[100dvh] max-h-[100dvh] f
 
       {/* PAINEL DESKTOP */}
       <div
-className={`hidden md:flex fixed left-24 top-0 z-[70] h-[100dvh] max-h-[100dvh] min-h-0 w-[460px] max-w-[90vw] flex-col overflow-hidden border-r border-slate-200 bg-white shadow-2xl transition-transform duration-150 ease-out will-change-transform dark:border-white/10 dark:bg-slate-900 ${          panelOpen ? "translate-x-0" : "-translate-x-full"
+className={`hidden md:flex fixed left-24 top-0 z-[70] h-[100dvh] max-h-[100dvh] min-h-0 w-[460px] max-w-[90vw] flex-col overflow-hidden border-r border-slate-200 bg-white shadow-xl transition-transform duration-75 ease-out will-change-transform dark:border-white/10 dark:bg-slate-900 ${          panelOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
         <div

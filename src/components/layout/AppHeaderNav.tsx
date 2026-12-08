@@ -1,8 +1,8 @@
 import { Home } from "lucide-react";
 import type { TabType } from "../../app/types";
+import { useActiveTab } from "../../app/navigation/tabNavigationStore";
 
 type AppHeaderNavProps = {
-  activeTab: TabType;
   onTabChange: (tab: TabType) => void;
   onHomeClick: () => void;
 };
@@ -17,10 +17,11 @@ const getTabLabel = (tab: TabType) => {
 };
 
 export function AppHeaderNav({
-  activeTab,
   onTabChange,
   onHomeClick,
 }: AppHeaderNavProps) {
+  const activeTab = useActiveTab();
+
   return (
     <nav className="flex w-full items-center justify-center">
       <div className="flex max-w-full items-center gap-3 overflow-x-auto px-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:gap-8">

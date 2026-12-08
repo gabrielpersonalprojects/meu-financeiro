@@ -1,4 +1,3 @@
-import html2pdf from "html2pdf.js";
 import { removeInstallmentSuffixFromDescription } from "./cardInstallmentDescription";
 
 type CardsResumoOption = {
@@ -584,7 +583,8 @@ const valor = escapeHtml(
         })
     )
   )
-    .then(() => {
+    .then(async () => {
+      const { default: html2pdf } = await import("html2pdf.js");
       const pdfOptions = {
         margin: 0,
         filename: `relatorio-cartoes-fluxmoney-${fileMonth}-${fileCard}.pdf`,

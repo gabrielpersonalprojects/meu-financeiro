@@ -145,8 +145,6 @@ export function CreditDashboard({
   limiteDisponivelReal,
   initialMonth,
 }: Props) {
-  console.log("CREDIT_DASHBOARD onRegistrarPagamentoFatura:", onRegistrarPagamentoFatura);
-
   const [pagamentosFaturaLocal, setPagamentosFaturaLocal] = useState<PagamentoFaturaUI[]>([]);
   const pagamentosFatura =
     (pagamentosFaturaProp as PagamentoFaturaUI[] | undefined) ?? pagamentosFaturaLocal;
@@ -302,13 +300,17 @@ const dataMinimaPermitidaNaFaturaAtual = formatDateOnlyISO(cicloInicio);
     dueDay: diaVencimento,
   });
 
-const txMes = getCreditCardTransactionsByInvoiceMonth({
-  transactions: transacoes,
-  cartaoId: String(cartao.id),
-  monthKey: baseMonthKey,
-  diaFechamento,
-  diaVencimento,
-});
+const txMes = useMemo(
+  () =>
+    getCreditCardTransactionsByInvoiceMonth({
+      transactions: transacoes,
+      cartaoId: String(cartao.id),
+      monthKey: baseMonthKey,
+      diaFechamento,
+      diaVencimento,
+    }),
+  [transacoes, cartao.id, baseMonthKey, diaFechamento, diaVencimento]
+);
 
 const txDoCartao = useMemo(
   () =>
@@ -363,8 +365,6 @@ const txDoCartao = useMemo(
   transacoes,
   invoiceMonthOffset,
   nextBaseMonthKey,
-  now,
-  cicloFim,
   cartao.id,
   diaFechamento,
   diaVencimento,
@@ -940,15 +940,6 @@ if (String(dataPagamentoFatura) < String(dataMinimaPermitidaNaFaturaAtual)) {
     };
 
     if (onRegistrarPagamentoFatura) {
-console.log("CREDIT_DASHBOARD VAI CHAMAR onRegistrarPagamentoFatura", {
-  cartaoId: cartao.id,
-  cartaoNome: cartao.nome,
-  cicloKey: cicloKeyFatura,
-  dataPagamento: dataPagamentoFatura,
-  valor: valorAplicado,
-  contaId: contaPagamentoFatura,
-  contaLabel: contaSelecionadaLabel,
-});
       onRegistrarPagamentoFatura({
         cartaoId: cartao.id,
         cartaoNome: cartao.nome,

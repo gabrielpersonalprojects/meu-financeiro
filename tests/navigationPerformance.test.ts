@@ -56,22 +56,18 @@ test("resumo reutiliza cálculos bancários e de cartões em rerenders visuais",
   );
 });
 
-test("abas inativas preservam estado sem rerenderizar conteúdo oculto", () => {
+test("transações permanece aquecida e as demais abas montam sob demanda", () => {
   const source = readFileSync("src/App.tsx", "utf8");
   const panels = source.match(
-    /<PreservedTabPanel active=\{activeTab === "(?:transacoes|gastos|projecao)"\}>/g
+    /<ActiveTabPanel tab="(?:cartoes|gastos|projecao)">/g
   );
 
   assert.equal(panels?.length, 3);
-  assert.match(
-    source,
-    /\(previous, next\) => !previous\.active && !next\.active/
-  );
+  assert.match(source, /return activeTab === tab \? <>\{children\}<\/> : null/);
+  assert.match(source, /<TransactionsTabPanel>/);
+  assert.match(source, /className=\{active \? "block" : "hidden"\}/);
   assert.match(source, /aria-hidden=\{!active\}/);
-  assert.doesNotMatch(
-    source,
-    /<div className=\{activeTab === "(?:transacoes|gastos|projecao)" \? "block" : "hidden"\}>/
-  );
+  assert.doesNotMatch(source, /PreservedTabPanel/);
 });
 
 test("navegação visual responde imediatamente e evita animações amplas", () => {
@@ -90,23 +86,100 @@ test("navegação visual responde imediatamente e evita animações amplas", () 
     appSource,
     /startTransition\(\(\) => setActiveTab\(tab\)\)/
   );
-  assert.match(sidebarSource, /transition-\[width\] duration-150 ease-out/);
+  assert.doesNotMatch(sidebarSource, /transition-\[width\]/);
+  assert.match(sidebarSource, /\[contain:layout_paint\]/);
+  assert.match(sidebarSource, /w-24[\s\S]*hover:w-72/);
+  assert.doesNotMatch(sidebarSource, /clip-path/);
+  assert.doesNotMatch(sidebarSource, /setIsHovered|setIsPinnedOpen/);
+  assert.match(sidebarSource, /text-left transition-none/);
+  assert.match(sidebarSource, /hidden whitespace-nowrap[\s\S]*group-hover\/sidebar:inline/);
+  assert.match(sidebarSource, /left-\[38px\] top-\[7px\]/);
+  assert.doesNotMatch(
+    sidebarSource,
+    /opacity-0 group-hover\/sidebar:opacity-100/
+  );
   assert.match(
     sidebarSource,
-    /transition-transform duration-150 ease-out will-change-transform/
+    /transition-transform duration-75 ease-out will-change-transform/
   );
   assert.doesNotMatch(sidebarSource, /startTransition/);
   assert.match(headerSource, /transition-colors duration-100/);
 });
 
-test("cartões montam sob demanda e permanecem preservados após a primeira abertura", () => {
+test("cartões e transações do cartão não dependem de chunk tardio", () => {
   const source = readFileSync("src/App.tsx", "utf8");
 
-  assert.match(source, /const LazyPreservedTabPanel = memo/);
-  assert.match(source, /const hasOpenedRef = useRef\(active\)/);
-  assert.match(
-    source,
-    /<LazyPreservedTabPanel active=\{activeTab === "cartoes"\} render=\{\(\) => \(/
+  assert.match(source, /import \{ CreditDashboard \} from "\.\/app\/credit\/CreditDashboard"/);
+  assert.match(source, /<ActiveTabPanel tab="cartoes">/);
+  assert.doesNotMatch(source, /loadCreditDashboard/);
+  assert.doesNotMatch(source, /LazyPreservedTabPanel/);
+});
+
+test("troca de aba usa store externo e não invalida o App inteiro", () => {
+  const appSource = readFileSync("src/App.tsx", "utf8");
+  const storeSource = readFileSync(
+    "src/app/navigation/tabNavigationStore.ts",
+    "utf8"
   );
-  assert.doesNotMatch(source, /\{activeTab === "cartoes" && \(/);
+  const headerSource = readFileSync(
+    "src/components/layout/AppHeaderNav.tsx",
+    "utf8"
+  );
+
+  assert.doesNotMatch(appSource, /useState<TabType>\("transacoes"\)/);
+  assert.match(storeSource, /useSyncExternalStore/);
+  assert.match(storeSource, /if \(nextTab === activeTab\) return/);
+  assert.match(headerSource, /const activeTab = useActiveTab\(\)/);
+});
+
+test("campos da conta mantêm digitação fora do estado do App", () => {
+  const appSource = readFileSync("src/App.tsx", "utf8");
+  const fieldsSource = readFileSync(
+    "src/components/BufferedAccountFields.tsx",
+    "utf8"
+  );
+
+  assert.match(appSource, /<BufferedAccountFields/);
+  assert.match(appSource, /const accountDraft = accountFieldsDraftRef\.current/);
+  assert.doesNotMatch(appSource, /onChange=\{\(e\) => setAccBanco/);
+  assert.match(fieldsSource, /const \[draft, setDraft\] = useState\(initialDraft\)/);
+});
+
+test("troca de cartão reutiliza listas e cálculo mensal estável", () => {
+  const appSource = readFileSync("src/App.tsx", "utf8");
+  const dashboardSource = readFileSync(
+    "src/app/credit/CreditDashboard.tsx",
+    "utf8"
+  );
+
+  assert.match(appSource, /const creditDashboardTransactions = useMemo/);
+  assert.match(appSource, /const creditDashboardAccountOptions = useMemo/);
+  assert.match(appSource, /transacoes=\{creditDashboardTransactions\}/);
+  assert.match(appSource, /contaPagamentoOptions=\{creditDashboardAccountOptions\}/);
+  assert.match(
+    dashboardSource,
+    /const txMes = useMemo\(/
+  );
+  assert.doesNotMatch(dashboardSource, /console\.log\("CREDIT_DASHBOARD/);
+});
+
+test("abas de uso frequente são imediatas e somente PDF fica sob demanda", () => {
+  const appSource = readFileSync("src/App.tsx", "utf8");
+  const transactionPdfSource = readFileSync(
+    "src/app/transactions/reports/transacoesPdfReport.ts",
+    "utf8"
+  );
+  const cardsPdfSource = readFileSync(
+    "src/app/credit/reports/cardsResumoPdfReport.ts",
+    "utf8"
+  );
+
+  assert.match(appSource, /import GastosTab from/);
+  assert.match(appSource, /import ProjecaoTab from/);
+  assert.match(appSource, /import \{ CreditDashboard \} from/);
+  assert.doesNotMatch(appSource, /const loadGastosTab/);
+  assert.doesNotMatch(appSource, /const loadProjecaoTab/);
+  assert.doesNotMatch(appSource, /const loadCreditDashboard/);
+  assert.match(transactionPdfSource, /await import\("html2pdf\.js"\)/);
+  assert.match(cardsPdfSource, /await import\("html2pdf\.js"\)/);
 });

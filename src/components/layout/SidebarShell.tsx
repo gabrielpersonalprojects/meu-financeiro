@@ -291,7 +291,7 @@ className="group/sidebar fixed left-0 top-0 z-[80] hidden h-[100dvh] max-h-[100d
                   window.setTimeout(() => onPanelOpen?.(item.key), 0);
                 }}
                title={item.label}
-               className={`relative flex h-14 items-center gap-4 rounded-2xl px-4 text-left transition-colors duration-75 ${
+               className={`relative flex h-14 items-center gap-4 rounded-2xl px-4 text-left transition-none ${
                   active
                     ? "bg-[#40009c] text-white shadow-sm"
                     : "text-slate-700 hover:bg-[#40009c]/8 hover:text-[#40009c] dark:text-slate-200 dark:hover:bg-[#40009c]/15 dark:hover:text-white"
@@ -299,13 +299,13 @@ className="group/sidebar fixed left-0 top-0 z-[80] hidden h-[100dvh] max-h-[100d
               >
 <span className="flex min-w-[24px] justify-center">{item.icon}</span>
 
-<span className="whitespace-nowrap text-[14px] font-normal tracking-[-0.01em] opacity-0 group-hover/sidebar:opacity-100">
+<span className="hidden whitespace-nowrap text-[14px] font-normal tracking-[-0.01em] group-hover/sidebar:inline">
   {item.label}
 </span>
 
 {item.key === "resumo" && resumoAlertsCount > 0 && (
   <span
-    className="absolute left-[58px] top-[10px] flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-white/15 bg-[#4c12b3] px-1.5 text-[10px] font-semibold text-white shadow-[0_6px_14px_rgba(76,18,179,0.28)] group-hover/sidebar:left-auto group-hover/sidebar:right-4 group-hover/sidebar:top-[18px]"
+    className="absolute left-[38px] top-[7px] flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-white/15 bg-[#4c12b3] px-1.5 text-[10px] font-semibold text-white shadow-[0_6px_14px_rgba(76,18,179,0.28)] group-hover/sidebar:left-auto group-hover/sidebar:right-4 group-hover/sidebar:top-[18px]"
   >
     {resumoAlertsCount > 99 ? "99+" : resumoAlertsCount}
   </span>
@@ -313,7 +313,7 @@ className="group/sidebar fixed left-0 top-0 z-[80] hidden h-[100dvh] max-h-[100d
 
 {item.key === "notificacoes" && unreadNotificationsCount > 0 && (
   <span
-    className="absolute left-[58px] top-2 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#6d28d9] px-1.5 text-[11px] font-semibold text-white shadow-sm group-hover/sidebar:left-auto group-hover/sidebar:right-4 group-hover/sidebar:top-4"
+    className="absolute left-[38px] top-[6px] flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#6d28d9] px-1.5 text-[11px] font-semibold text-white shadow-sm group-hover/sidebar:left-auto group-hover/sidebar:right-4 group-hover/sidebar:top-4"
   >
     {unreadNotificationsCount > 99 ? "99+" : unreadNotificationsCount}
   </span>
@@ -337,7 +337,7 @@ className="group/sidebar fixed left-0 top-0 z-[80] hidden h-[100dvh] max-h-[100d
     />
   </a>
 
-  <div className="overflow-hidden opacity-0 group-hover/sidebar:opacity-100">
+  <div className="hidden overflow-hidden group-hover/sidebar:block">
     <div className="whitespace-nowrap text-[12px] leading-none font-semibold tracking-[-0.02em] text-[#40009c] dark:text-white">
       conta logada
     </div>

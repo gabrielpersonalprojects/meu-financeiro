@@ -91,6 +91,13 @@ test("navegação visual responde imediatamente e evita animações amplas", () 
   assert.match(sidebarSource, /w-24[\s\S]*hover:w-72/);
   assert.doesNotMatch(sidebarSource, /clip-path/);
   assert.doesNotMatch(sidebarSource, /setIsHovered|setIsPinnedOpen/);
+  assert.match(sidebarSource, /text-left transition-none/);
+  assert.match(sidebarSource, /hidden whitespace-nowrap[\s\S]*group-hover\/sidebar:inline/);
+  assert.match(sidebarSource, /left-\[38px\] top-\[7px\]/);
+  assert.doesNotMatch(
+    sidebarSource,
+    /opacity-0 group-hover\/sidebar:opacity-100/
+  );
   assert.match(
     sidebarSource,
     /transition-transform duration-75 ease-out will-change-transform/

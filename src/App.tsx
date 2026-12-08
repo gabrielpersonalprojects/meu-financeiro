@@ -119,6 +119,12 @@ import TransacoesTab from "./components/tabs/TransacoesTab";
 import GastosTab from "./components/tabs/GastosTab";
 import ProjecaoTab from "./components/tabs/ProjecaoTab";
 import { CreditDashboard } from "./app/credit/CreditDashboard";
+import {
+  CREDIT_CARD_DESIGNS,
+  CreditCardEditorFields,
+  createEmptyCreditCardEditorDraft,
+  type CreditCardEditorDraft,
+} from "./app/credit/CreditCardEditorFields";
 import { useFilteredTransactions } from "./app/transactions/useFilteredTransactions";
 import { useTransactionTotals } from "./app/transactions/useTransactionTotals";
 import { getResumoFlags } from "./app/transactions/resumoFlags";
@@ -1218,7 +1224,6 @@ const resetApplicationView = () => {
       setIsAddAccountOpen(false);
       setEditingProfileId(null);
       setIsAddCardModalOpen(false);
-      setCcDesignOpen(false);
       setIsEditNameModalOpen(false);
       setEditingTransaction(null);
       setDeletingTransaction(null);
@@ -5360,6 +5365,9 @@ const selectedCard =
   activeCreditCards.find((c) => c.id === selectedCreditCardId) ?? null;
 
 const [isAddCardModalOpen, setIsAddCardModalOpen] = useState(false);
+const creditCardEditorInitialDraftRef = useRef<CreditCardEditorDraft>(
+  createEmptyCreditCardEditorDraft()
+);
 useEffect(() => {
   if (!isAddCardModalOpen) return;
 
@@ -5375,7 +5383,6 @@ useEffect(() => {
   };
 }, [isAddCardModalOpen]);
 
-const [ccNome, setCcNome] = useState("");
 const nomePreenchido = String(confirmedDisplayName ?? "").trim().length > 0;
 const temContas = Array.isArray(profiles) && profiles.length > 0;
 const contasCarregando = !accountsLoaded;
@@ -5437,15 +5444,7 @@ const handleSaveOnboardingName = async () => {
   setOnboardingView("panel");
 };
 
-const [ccEmissor, setCcEmissor] = useState("");
-const [ccCategoria, setCcCategoria] = useState("");
-const [ccValidade, setCcValidade] = useState("");
-const [ccFechamento, setCcFechamento] = useState("1");
-const [ccVencimento, setCcVencimento] = useState("10");
-const [ccLimite, setCcLimite] = useState("");
-const [ccLimiteRaw, setCcLimiteRaw] = useState("");
 const [isEditingLimite, setIsEditingLimite] = useState(false);
-const [ccPerfil, setCcPerfil] = useState<"pf" | "pj">("pf");
 const [isSavingCreditCard, setIsSavingCreditCard] = useState(false);
 
 type CreditCard = {
@@ -5533,50 +5532,7 @@ useEffect(() => {
   }
 }, [formTipo, formQualCartao, activeCreditCards, profiles]);
 
-const formatBRLFromIntegers = (digits: string) => {
-  const only = (digits || "").replace(/\D/g, "");
-  if (!only) return "";
-  const n = Number(only); // 10000 => dez mil reais
-  return `R$ ${n.toLocaleString("pt-BR", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-};
-
-
 // ===== Cartão de Crédito (Modal) =====
-
-type CardDesign = { id: string; label: string; from: string; to: string };
-
-const CC_DESIGNS: CardDesign[] = [
-  { id: "roxo", label: "Roxo", from: "#220055", to: "#4600ac" }, // seu padrão FluxMoney
-  { id: "laranja", label: "Laranja", from: "#ff6a00", to: "#ffb100" }, // estilo itaú vibe
-  { id: "azul", label: "Azul", from: "#001b5a", to: "#0b4cff" },
-  { id: "verde", label: "Verde", from: "#004d3d", to: "#00c389" },
-  { id: "preto", label: "Preto", from: "#0b0f1a", to: "#2b2f3a" },
-  { id: "pink", label: "Pink", from: "#6d00ff", to: "#ff3d9a" },
-  { id: "vermelho", label: "Vermelho", from: "#7f0015", to: "#ff2d55" },
-  { id: "amarelo", label: "Amarelo", from: "#b45309", to: "#fde047" },
-  { id: "cinza", label: "Cinza", from: "#334155", to: "#94a3b8" },
-];
-
-const [ccDesignId, setCcDesignId] = useState<string>(CC_DESIGNS[0].id);
-const [ccDesignOpen, setCcDesignOpen] = useState(false);
-
-
-const resetAddCardModal = () => {
-  setCcNome("");
-  setCcEmissor("");
-  setCcCategoria("");
-  setCcValidade("");
-  setCcFechamento("1");
-  setCcVencimento("10");
-  setCcLimite("");
-  setCcLimiteRaw("");
-  setIsEditingLimite(false);
-  setCcPerfil("pf");
-  setCcDesignId(CC_DESIGNS[0].id);
-  };
 
 const openAddCardModal = () => {
 if (activeCreditCardsCount >= 15) {
@@ -5584,112 +5540,23 @@ if (activeCreditCardsCount >= 15) {
   return;
 }
 
-  resetAddCardModal();
+  creditCardEditorInitialDraftRef.current = createEmptyCreditCardEditorDraft();
+  setIsEditingLimite(false);
   setIsAddCardModalOpen(true);
 };
 
 const closeAddCardModal = () => {
   setIsAddCardModalOpen(false);
-  resetAddCardModal();
+  setIsEditingLimite(false);
   setSelectedCreditCardId("");
 };
 
-const clampMonth = (mm: string) => {
-  const n = Number(mm);
-  if (!Number.isFinite(n)) return mm;
-  if (n <= 0) return "01";
-  if (n > 12) return "12";
-  return String(n).padStart(2, "0");
-};
 
-const clampDayOfMonth = (dd: string) => {
-  const n = Number(dd);
-  if (!Number.isFinite(n)) return dd;
-  if (n <= 0) return "1";
-  if (n > 31) return "31";
-  return String(n).padStart(2, "0");
-};
-
-const maskDiaMes = (value: string) => {
-  const digits = value.replace(/\D/g, "").slice(0, 2);
-
-  // digitando...
-  if (digits.length === 0) return "";
-  if (digits.length === 1) return digits;
-
-  // com 2 dígitos: clampa 01..31 e já padroniza "02", "10", etc.
-  return clampDayOfMonth(digits);
-};
-
-
-const formatMoedaBRReais = (value: string) => {
-  const raw = String(value ?? "").trim();
-  if (!raw) return "";
-
-  // mantém só dígitos e vírgula
-  const hasComma = raw.includes(",");
-  const onlyDigits = (s: string) => s.replace(/\D/g, "");
-
-  if (hasComma) {
-    const [left, right = ""] = raw.split(",");
-    const intDigits = onlyDigits(left);
-    const decDigits = onlyDigits(right).slice(0, 2);
-
-    const intNum = intDigits ? Number(intDigits) : 0;
-    const intFmt = String(intNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-    const decFmt = decDigits.padEnd(2, "0");
-
-    return `${intFmt},${decFmt}`;
-  }
-
-  // sem vírgula: interpreta como REAIS inteiros
-  const intDigits = onlyDigits(raw);
-  const intNum = intDigits ? Number(intDigits) : 0;
-  const intFmt = String(intNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-  return `${intFmt},00`;
-};
-
-const maskValidadeMMYY = (value: string) => {
-  const digits = value.replace(/\D/g, "").slice(0, 4);
-
-  // ainda digitando o mês
-  if (digits.length <= 2) {
-    // se digitou 2 dígitos, já ajusta para 01..12
-    if (digits.length === 2) return clampMonth(digits);
-    return digits;
-  }
-
-  const mmRaw = digits.slice(0, 2);
-  const yy = digits.slice(2, 4);
-  const mm = clampMonth(mmRaw);
-  return `${mm}/${yy}`;
-};
-
-const maskMoedaBR = (value: string) => {
-  // pega só dígitos
-  const digits = value.replace(/\D/g, "");
-
-  // vazio -> vazio (pra não forçar 0,00)
-  if (!digits) return "";
-
-  // interpreta como centavos
-  const int = Number(digits);
-  const centavos = int % 100;
-  const reais = Math.floor(int / 100);
-
-  // milhar com ponto
-  const reaisStr = String(reais).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-  const centStr = String(centavos).padStart(2, "0");
-
-  return `${reaisStr},${centStr}`;
-};
-
-
-const handleSaveNewCreditCard = async () => {
+const handleSaveNewCreditCard = async (draft: CreditCardEditorDraft) => {
   if (isSavingCreditCard) return;
-  const nome = ccNome.trim();
-  const emissor = ccEmissor.trim();
-  const validade = ccValidade.trim();
+  const nome = draft.nome.trim();
+  const emissor = draft.emissor.trim();
+  const validade = draft.validade.trim();
 
   if (!nome) {
     toastCompact("Informe o nome do titular do cartão.", "info");
@@ -5701,8 +5568,8 @@ const handleSaveNewCreditCard = async () => {
     return;
   }
 
-  const fechamento = Number(ccFechamento || "1");
-  const vencimento = Number(ccVencimento || "10");
+  const fechamento = Number(draft.fechamento || "1");
+  const vencimento = Number(draft.vencimento || "10");
 
   if (!Number.isFinite(fechamento) || fechamento < 1 || fechamento > 31) {
     toastCompact("Dia de fechamento inválido (1 a 31).", "info");
@@ -5714,7 +5581,7 @@ const handleSaveNewCreditCard = async () => {
     return;
   }
 
-  const limiteNum = Math.max(0, Number(ccLimiteRaw || "0"));
+  const limiteNum = Math.max(0, Number(draft.limiteRaw || "0"));
 
   if (!isEditingLimite && creditCards.length >= 20) {
     toastCompact("Você atingiu o limite de 20 cartões cadastrados.", "info");
@@ -5734,14 +5601,18 @@ const handleSaveNewCreditCard = async () => {
     id,
     name: nome,
     emissor,
-    categoria: ccCategoria.trim(),
+    categoria: draft.categoria.trim(),
     validade,
     diaFechamento: fechamento,
     diaVencimento: vencimento,
     limite: limiteNum,
-    perfil: ccPerfil,
-    gradientFrom: CC_DESIGNS.find((d) => d.id === ccDesignId)?.from ?? "#220055",
-    gradientTo: CC_DESIGNS.find((d) => d.id === ccDesignId)?.to ?? "#4600ac",
+    perfil: draft.perfil,
+    gradientFrom:
+      CREDIT_CARD_DESIGNS.find((design) => design.id === draft.designId)?.from ??
+      "#220055",
+    gradientTo:
+      CREDIT_CARD_DESIGNS.find((design) => design.id === draft.designId)?.to ??
+      "#4600ac",
   };
   setIsSavingCreditCard(true);
   try {
@@ -13928,17 +13799,29 @@ onClick={() => {
                   onClick={(e) => {
                     e.stopPropagation();
 
-                    setCcNome((c as any).name ?? (c as any).nome ?? "");
-                    setCcEmissor((c as any).emissor ?? "");
-                    setCcCategoria((c as any).categoria ?? "");
-                    setCcValidade((c as any).validade ?? "");
-                    setCcFechamento(String((c as any).diaFechamento ?? 1));
-                    setCcVencimento(String((c as any).diaVencimento ?? 10));
-                    setCcLimite(String((c as any).limite ?? 0));
-                    setCcLimiteRaw(String((c as any).limite ?? 0));
+                    const currentDesign =
+                      CREDIT_CARD_DESIGNS.find(
+                        (design) =>
+                          design.from.toLowerCase() ===
+                            String(c.gradientFrom ?? "").toLowerCase() &&
+                          design.to.toLowerCase() ===
+                            String(c.gradientTo ?? "").toLowerCase()
+                      ) ?? CREDIT_CARD_DESIGNS[0];
 
-                    const perfil = String((c as any).perfil ?? "pf").toLowerCase();
-                    setCcPerfil(perfil === "pj" ? "pj" : "pf");
+                    creditCardEditorInitialDraftRef.current = {
+                      nome: String((c as any).name ?? (c as any).nome ?? ""),
+                      emissor: String((c as any).emissor ?? ""),
+                      categoria: String((c as any).categoria ?? ""),
+                      validade: String((c as any).validade ?? ""),
+                      fechamento: String((c as any).diaFechamento ?? 1),
+                      vencimento: String((c as any).diaVencimento ?? 10),
+                      limiteRaw: String((c as any).limite ?? 0),
+                      perfil:
+                        String((c as any).perfil ?? "pf").toLowerCase() === "pj"
+                          ? "pj"
+                          : "pf",
+                      designId: currentDesign.id,
+                    };
 
                     setIsEditingLimite(true);
                     setSelectedCreditCardId(c.id);
@@ -14535,263 +14418,12 @@ stats={stats}
         </button>
       </div>
 
-      <div className="space-y-2">
-        <div>
-<label className="block text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase mb-1">
-  Nome impresso no cartão <span className="text-violet-600 dark:text-violet-400">*</span>
-</label>
-          <input
-            value={ccNome}
-            onChange={(e) => setCcNome(e.target.value)}
-            className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 font-bold outline-none"
-          />
-        </div>
-
-        <div>
-          <label className="block text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase mb-1">
-            Perfil do cartão
-          </label>
-
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setCcPerfil("pf")}
-              className={`h-9 rounded-lg border transition text-sm font-semibold ${
-                ccPerfil === "pf"
-                  ? "bg-purple-600 text-white border-purple-500 shadow-[0_10px_25px_rgba(88,28,135,0.35)]"
-                  : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
-              }`}
-            >
-              PF
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCcPerfil("pj")}
-              className={`h-9 rounded-lg border transition text-sm font-semibold ${
-                ccPerfil === "pj"
-                  ? "bg-purple-600 text-white border-purple-500 shadow-[0_10px_25px_rgba(88,28,135,0.35)]"
-                  : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
-              }`}
-            >
-              PJ
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-2">
-          <button
-            type="button"
-            onClick={() => setCcDesignOpen((v) => !v)}
-            className="w-full flex items-center justify-between rounded-lg border border-slate-200/70 dark:border-slate-700/60 bg-white/60 dark:bg-slate-900/40 px-3 py-2 hover:bg-white/80 dark:hover:bg-slate-800/40 transition"
-          >
-            <div className="text-left">
-              <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase">
-                Escolha o design do cartão
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <div
-                className="h-8 w-12 rounded-lg"
-                style={{
-                  backgroundImage: `linear-gradient(90deg, ${
-                    (CC_DESIGNS.find((d) => d.id === ccDesignId) ?? CC_DESIGNS[0]).from
-                  }, ${(CC_DESIGNS.find((d) => d.id === ccDesignId) ?? CC_DESIGNS[0]).to})`,
-                }}
-                title="Preview"
-              />
-              <span className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100">
-                {CC_DESIGNS.find((d) => d.id === ccDesignId)?.label || "Selecionar"}
-              </span>
-            </div>
-          </button>
-
-          {ccDesignOpen && (
-            <div className="mt-2 grid grid-cols-3 gap-2">
-              {CC_DESIGNS.map((d) => {
-                const active = ccDesignId === d.id;
-                return (
-                  <button
-                    key={d.id}
-                    type="button"
-                    onClick={() => {
-                      setCcDesignId(d.id);
-                      setCcDesignOpen(false);
-                    }}
-                    className={`h-10 rounded-xl transition-all flex items-center justify-center ring-1 ring-inset ring-white/15 hover:ring-white/25 ${
-                      active ? "ring-2 ring-inset ring-white/60" : ""
-                    }`}
-                    style={{ backgroundImage: `linear-gradient(90deg, ${d.from}, ${d.to})` }}
-                    title={d.label}
-                  >
-                    <span className={`text-[11px] font-black ${active ? "text-white" : "text-white/90"}`}>
-                      {d.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-          <div>
-<label className="block text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase mb-1">
-  Banco emissor <span className="text-violet-600 dark:text-violet-400">*</span>
-</label>
-            <input
-              value={ccEmissor}
-              onChange={(e) => setCcEmissor(e.target.value)}
-              placeholder="Ex.: Nubank, Itaú, Inter..."
-              className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 font-bold outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase mb-1">
-              Validade
-            </label>
-            <input
-              value={ccValidade}
-              onChange={(e) => setCcValidade(maskValidadeMMYY(e.target.value))}
-              placeholder="00/00"
-              inputMode="numeric"
-              maxLength={5}
-              className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 font-bold outline-none"
-            />
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase mb-1">
-            Categoria
-          </label>
-          <input
-            value={ccCategoria}
-            onChange={(e) => setCcCategoria(e.target.value)}
-            placeholder="Ex.: Platinum, Uniclass, Visa..."
-            className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 font-bold outline-none"
-          />
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-          <div>
-<label className="block text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase mb-1">
-  Dia de fechamento <span className="text-violet-600 dark:text-violet-400">*</span>
-</label>
-            <input
-              type="text"
-              value={ccFechamento}
-              onChange={(e) => setCcFechamento(maskDiaMes(e.target.value))}
-              onBlur={() => ccFechamento && setCcFechamento(maskDiaMes(ccFechamento))}
-              inputMode="numeric"
-              maxLength={2}
-              className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 font-bold outline-none"
-            />
-          </div>
-
-          <div>
-<label className="block text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase mb-1">
-  Dia de vencimento <span className="text-violet-600 dark:text-violet-400">*</span>
-</label>
-            <input
-              type="text"
-              value={ccVencimento}
-              onChange={(e) => setCcVencimento(maskDiaMes(e.target.value))}
-              onBlur={() => ccVencimento && setCcVencimento(maskDiaMes(ccVencimento))}
-              inputMode="numeric"
-              maxLength={2}
-              className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 font-bold outline-none"
-            />
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase mb-1">
-            Limite do cartão
-          </label>
-
-          <input
-            type="text"
-            inputMode="numeric"
-            value={ccLimiteRaw ? formatBRLFromIntegers(ccLimiteRaw) : ""}
-            placeholder="R$ 0,00"
-            onFocus={(e) => {
-              const el = e.target as HTMLInputElement;
-              requestAnimationFrame(() => {
-                const len = el.value.length;
-                el.setSelectionRange(len, len);
-              });
-            }}
-            onKeyDown={(e) => {
-              const key = e.key;
-
-              if (
-                e.ctrlKey ||
-                e.metaKey ||
-                key === "Tab" ||
-                key === "ArrowLeft" ||
-                key === "ArrowRight"
-              ) {
-                return;
-              }
-
-              if (key === "Backspace") {
-                e.preventDefault();
-                setCcLimiteRaw((prev) => prev.slice(0, -1));
-                return;
-              }
-
-              if (key === "Delete") {
-                e.preventDefault();
-                setCcLimiteRaw("");
-                return;
-              }
-
-              if (/^\d$/.test(key)) {
-                e.preventDefault();
-                setCcLimiteRaw((prev) => {
-                  const next = (prev + key).replace(/\D/g, "").slice(0, 12);
-                  return next;
-                });
-                return;
-              }
-
-              e.preventDefault();
-            }}
-            onPaste={(e) => {
-              e.preventDefault();
-              const text = e.clipboardData.getData("text");
-              const digits = (text || "").replace(/\D/g, "").slice(0, 12);
-              setCcLimiteRaw(digits);
-            }}
-            className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 font-bold outline-none"
-          />
-        </div>
-      </div>
-
-      <div className="mt-3 flex gap-2 justify-end">
-        <button
-          type="button"
-          onClick={closeAddCardModal}
-          className="px-4 py-2 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-slate-100 text-sm font-bold"
-        >
-          Cancelar
-        </button>
-
-<button
-  type="button"
-  disabled={isSavingCreditCard}
-  onClick={() => {
-    if (isSavingCreditCard) return;
-    handleSaveNewCreditCard();
-  }}
-  className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-bold"
->
-  {isSavingCreditCard ? "Salvando..." : "Salvar"}
-</button>
-      </div>
+      <CreditCardEditorFields
+        initialDraft={creditCardEditorInitialDraftRef.current}
+        saving={isSavingCreditCard}
+        onCancel={closeAddCardModal}
+        onSave={handleSaveNewCreditCard}
+      />
     </div>
   </div>
 </div>

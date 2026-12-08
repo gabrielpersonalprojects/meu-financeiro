@@ -88,11 +88,12 @@ test("navegação visual responde imediatamente e evita animações amplas", () 
   );
   assert.doesNotMatch(sidebarSource, /transition-\[width\]/);
   assert.match(sidebarSource, /\[contain:layout_paint\]/);
-  assert.match(sidebarSource, /transition-\[clip-path\] duration-75/);
+  assert.match(sidebarSource, /w-24[\s\S]*hover:w-72/);
+  assert.doesNotMatch(sidebarSource, /clip-path/);
   assert.doesNotMatch(sidebarSource, /setIsHovered|setIsPinnedOpen/);
   assert.match(
     sidebarSource,
-    /transition-transform duration-150 ease-out will-change-transform/
+    /transition-transform duration-75 ease-out will-change-transform/
   );
   assert.doesNotMatch(sidebarSource, /startTransition/);
   assert.match(headerSource, /transition-colors duration-100/);

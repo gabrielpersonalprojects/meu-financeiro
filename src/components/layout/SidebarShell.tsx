@@ -265,7 +265,7 @@ export default function SidebarShell({
 
       {/* SIDEBAR DESKTOP */}
       <aside
-className="group/sidebar fixed left-0 top-0 z-[80] hidden h-[100dvh] max-h-[100dvh] w-72 flex-col overflow-hidden border-r border-slate-200 bg-white [clip-path:inset(0_192px_0_0)] [contain:layout_paint] [will-change:clip-path] transition-[clip-path] duration-75 ease-out hover:[clip-path:inset(0_0_0_0)] md:flex dark:border-white/10 dark:bg-slate-900"
+className="group/sidebar fixed left-0 top-0 z-[80] hidden h-[100dvh] max-h-[100dvh] w-24 flex-col overflow-hidden border-r border-slate-200 bg-white [contain:layout_paint] hover:w-72 md:flex dark:border-white/10 dark:bg-slate-900"
       >
 
 
@@ -288,7 +288,7 @@ className="group/sidebar fixed left-0 top-0 z-[80] hidden h-[100dvh] max-h-[100d
                   }
 
                   setActivePanel(item.key);
-                  onPanelOpen?.(item.key);
+                  window.setTimeout(() => onPanelOpen?.(item.key), 0);
                 }}
                title={item.label}
                className={`relative flex h-14 items-center gap-4 rounded-2xl px-4 text-left transition-colors duration-75 ${
@@ -299,7 +299,7 @@ className="group/sidebar fixed left-0 top-0 z-[80] hidden h-[100dvh] max-h-[100d
               >
 <span className="flex min-w-[24px] justify-center">{item.icon}</span>
 
-<span className="whitespace-nowrap text-[14px] font-normal tracking-[-0.01em]">
+<span className="whitespace-nowrap text-[14px] font-normal tracking-[-0.01em] opacity-0 group-hover/sidebar:opacity-100">
   {item.label}
 </span>
 
@@ -337,7 +337,7 @@ className="group/sidebar fixed left-0 top-0 z-[80] hidden h-[100dvh] max-h-[100d
     />
   </a>
 
-  <div className="overflow-hidden">
+  <div className="overflow-hidden opacity-0 group-hover/sidebar:opacity-100">
     <div className="whitespace-nowrap text-[12px] leading-none font-semibold tracking-[-0.02em] text-[#40009c] dark:text-white">
       conta logada
     </div>
@@ -467,7 +467,7 @@ className="group/sidebar fixed left-0 top-0 z-[80] hidden h-[100dvh] max-h-[100d
 
       {/* PAINEL DESKTOP */}
       <div
-className={`hidden md:flex fixed left-24 top-0 z-[70] h-[100dvh] max-h-[100dvh] min-h-0 w-[460px] max-w-[90vw] flex-col overflow-hidden border-r border-slate-200 bg-white shadow-2xl transition-transform duration-150 ease-out will-change-transform dark:border-white/10 dark:bg-slate-900 ${          panelOpen ? "translate-x-0" : "-translate-x-full"
+className={`hidden md:flex fixed left-24 top-0 z-[70] h-[100dvh] max-h-[100dvh] min-h-0 w-[460px] max-w-[90vw] flex-col overflow-hidden border-r border-slate-200 bg-white shadow-xl transition-transform duration-75 ease-out will-change-transform dark:border-white/10 dark:bg-slate-900 ${          panelOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
         <div

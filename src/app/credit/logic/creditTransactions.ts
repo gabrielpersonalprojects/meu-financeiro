@@ -24,6 +24,17 @@ export const getCreditCardTransactions = ({
   });
 };
 
+// The stored invoice month is authoritative, including for old purchases and
+// installments whose original closing date differs from the current card settings.
+const getValidTransactionInvoiceMonth = (
+  tx: CreditTransactionUI,
+  diaFechamento: number,
+  diaVencimento: number
+) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(tx?.data ?? "").trim())) return "";
+  return getTransactionInvoiceMonth({ transaction: tx, diaFechamento, diaVencimento });
+};
+
 export const getCreditCardTransactionsByInvoiceMonth = ({
   transactions,
   cartaoId,
@@ -44,21 +55,33 @@ export const getCreditCardTransactionsByInvoiceMonth = ({
   return getCreditCardTransactions({
     transactions,
     cartaoId,
-  }).filter((tx: any) => {
-    const dataTx = String(tx?.data ?? "").trim();
+  }).filter((tx) =>
+    getValidTransactionInvoiceMonth(tx, diaFechamento, diaVencimento) === safeMonthKey
+  );
+};
 
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dataTx)) {
-      return false;
-    }
-
-    return (
-      getTransactionInvoiceMonth({
-        transaction: tx,
-        diaFechamento,
-        diaVencimento,
-      }) === safeMonthKey
-    );
-  });
+export const getCreditCardInvoiceTotalsByMonth = ({
+  transactions,
+  cartaoId,
+  diaFechamento,
+  diaVencimento,
+}: {
+  transactions: CreditTransactionUI[];
+  cartaoId: string;
+  diaFechamento: number;
+  diaVencimento: number;
+}) => {
+  const groups = new Map<string, CreditTransactionUI[]>();
+  for (const tx of getCreditCardTransactions({ transactions, cartaoId })) {
+    const month = getValidTransactionInvoiceMonth(tx, diaFechamento, diaVencimento);
+    if (!month) continue;
+    const group = groups.get(month);
+    if (group) group.push(tx);
+    else groups.set(month, [tx]);
+  }
+  return new Map(Array.from(groups, ([month, items]) => [
+    month, sumCreditTransactionsAbs(items),
+  ] as const));
 };
 
 export const sumCreditTransactionsAbs = (transactions: CreditTransactionUI[]) => {

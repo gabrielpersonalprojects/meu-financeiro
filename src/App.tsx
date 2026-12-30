@@ -180,15 +180,21 @@ import { useCallback } from "react";
 import { renderContaOptionLabel } from "./components/renderContaOptionLabel";
 import { CreditCardVisual } from "./app/credit/CreditCardVisual";
 import { getCreditTransactionCardRef } from "./app/credit/logic/cardRefs";
-import { getInvoiceMonthKeyForTransaction } from "./app/credit/logic/cardCycles";
 import {
   buildInvoiceMonthMigrationPlan,
   normalizeInvoiceMonthKey,
+  resolveInvoiceCycleKey,
 } from "./app/credit/logic/invoiceIdentity";
 import {
+  getCreditCardInvoiceTotalsByMonth,
   getCreditCardTransactionsByInvoiceMonth,
   sumCreditTransactionsAbs,
 } from "./app/credit/logic/creditTransactions";
+import {
+  getInvoicePaymentsByCycle,
+  getInvoiceRemainingBalance,
+  sumInvoicePayments,
+} from "./app/credit/logic/invoicePayments";
 import { calculateCardAvailableLimit } from "./app/credit/logic/cardAvailableLimit";
 import {
   sortCardsByInvoicePriority,
@@ -5034,8 +5040,6 @@ const orderedCreditCards = useMemo(() => {
 
   const getCardId = (card: any) => String(card?.id ?? "").trim();
 
-  const getTxCardId = (tx: any) => getCreditTransactionCardRef(tx);
-
   const getCardPriorityInfo = (card: any): CardInvoicePriorityInfo => {
     const cardId = getCardId(card);
 
@@ -5065,42 +5069,15 @@ const orderedCreditCards = useMemo(() => {
       )
     ).trim();
 
-    const totaisPorCiclo = new Map<
-      string,
-      {
-        total: number;
-        pago: number;
-      }
-    >();
-
-    (transacoes ?? []).forEach((tx: any) => {
-      const tipo = String(tx?.tipo ?? "").trim().toLowerCase();
-      if (tipo !== "cartao_credito") return;
-
-      const txCardId = getTxCardId(tx);
-      if (txCardId !== cardId) return;
-
-      const data = String(tx?.data ?? "").trim();
-      if (!data) return;
-
-      const ciclo = String(
-        getInvoiceMonthKeyForTransaction({
-          iso: data,
-          diaFechamento: diaFechamentoNum,
-          diaVencimento: diaVencimentoNum,
-        })
-      ).trim();
-
-      if (!/^\d{4}-\d{2}$/.test(ciclo)) return;
-
-      const atual = totaisPorCiclo.get(ciclo) ?? {
-        total: 0,
-        pago: 0,
-      };
-
-      atual.total += Math.abs(Number(tx?.valor || 0));
-      totaisPorCiclo.set(ciclo, atual);
-    });
+    const totaisPorCiclo = new Map<string, { total: number; pago: number }>(Array.from(
+      getCreditCardInvoiceTotalsByMonth({
+        transactions: transacoes as any[],
+        cartaoId: cardId,
+        diaFechamento: diaFechamentoNum,
+        diaVencimento: diaVencimentoNum,
+      }),
+      ([ciclo, total]) => [ciclo, { total, pago: 0 }] as const
+    ));
 
 (pagamentosFatura ?? []).forEach((p: any) => {
   const pagamentoCardId = String(p?.cartaoId ?? "").trim();
@@ -13331,48 +13308,6 @@ const cardLinks = getCardLinkStats(c.id);
             Math.min(31, Number(c.diaVencimento ?? 10))
           );
 
-          const makeDateSafe = (year: number, month: number, day: number) => {
-            const lastDay = new Date(year, month + 1, 0).getDate();
-            return new Date(year, month, Math.min(day, lastDay), 12, 0, 0, 0);
-          };
-
-          const hojeRefRaw = String(getHojeLocal() ?? "").trim();
-          const hojeRef = hojeRefRaw ? new Date(`${hojeRefRaw}T12:00:00`) : new Date();
-
-          const anoRef = hojeRef.getFullYear();
-          const mesRef = hojeRef.getMonth();
-
-          const cicloFimReal =
-            hojeRef.getDate() >= diaFechamentoAtual
-              ? makeDateSafe(anoRef, mesRef + 1, diaFechamentoAtual)
-              : makeDateSafe(anoRef, mesRef, diaFechamentoAtual);
-
-          const cicloFimAnterior = makeDateSafe(
-            cicloFimReal.getFullYear(),
-            cicloFimReal.getMonth() - 1,
-            diaFechamentoAtual
-          );
-
-          const cicloInicioReal = new Date(
-            cicloFimAnterior.getFullYear(),
-            cicloFimAnterior.getMonth(),
-            cicloFimAnterior.getDate() + 1,
-            0, 0, 0, 0
-          );
-
-          cicloFimReal.setHours(23, 59, 59, 999);
-
-const inferirCicloDaTransacao = (t: any): string => {
-  const dataRaw = String((t as any).data ?? "").trim();
-  if (!dataRaw) return "";
-
-  return getCardCycleMonthFromDate(
-    dataRaw,
-    Number(c.diaFechamento ?? 1),
-    Number(c.diaVencimento ?? 1)
-  );
-};
-
 const getCicloKeyDaFatura = (invoiceMonth: string) => {
   const cycleDates = getCardInvoiceCycleDatesFromMonth(
     String(invoiceMonth),
@@ -13387,59 +13322,35 @@ const getCicloKeyDaFatura = (invoiceMonth: string) => {
   )}`;
 };
 
-          const transacoesDoCartao = transacoes.filter((t: any) => {
-            const cartaoTxId = getCreditTransactionCardRef(t);
-            const tipo = String((t as any)?.tipo ?? "").toLowerCase();
-            const parcelamentoFaturaId = String((t as any)?.parcelamentoFaturaId ?? "").trim();
+          // A mesma competência e os mesmos lançamentos usados pelo cartão expandido.
+          const totaisPorCiclo = new Map<string, { total: number; pago: number }>(Array.from(
+            getCreditCardInvoiceTotalsByMonth({
+              transactions: transacoes as any[],
+              cartaoId: String(c.id),
+              diaFechamento: diaFechamentoAtual,
+              diaVencimento: diaVencimentoNum,
+            }),
+            ([ciclo, total]) => [ciclo, { total, pago: 0 }] as const
+          ));
 
-            const pertenceAoCartaoDiretamente =
-              cartaoTxId === String(c.id) && tipo === "cartao_credito";
-
-            const pertenceAoCartaoViaParcelamento =
-              Boolean(parcelamentoFaturaId) &&
-              (parcelamentosFatura ?? []).some(
-                (p: any) =>
-                  String(p?.id ?? "") === parcelamentoFaturaId &&
-                  String(p?.cartaoId ?? "") === String(c.id)
-              );
-
-            return pertenceAoCartaoDiretamente || pertenceAoCartaoViaParcelamento;
+          const cicloKeyAtual = resolveInvoiceCycleKey({
+            cardId: String(c.id),
+            invoiceMonth: cicloBase,
+            calculatedCycleKey: getCicloKeyDaFatura(cicloBase),
+            payments: pagamentosFatura,
+            manualStatuses: faturasStatusManual,
+            dueDay: diaVencimentoNum,
           });
-
-const transacoesDaFaturaAtual = transacoesDoCartao.filter((t: any) => {
-  const dataRaw = String((t as any)?.data ?? "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dataRaw)) return false;
-
-  return (
-    getInvoiceMonthKeyForTransaction({
-      iso: dataRaw,
-      diaFechamento: Number(c?.diaFechamento ?? 1),
-      diaVencimento: Number(c?.diaVencimento ?? 1),
-    }) === cicloBase
-  );
-});
-
-          const pagamentosDaFaturaAtual = (pagamentosFatura ?? []).filter((p: any) => {
-            if (String(p?.cartaoId ?? "") !== String(c.id)) return false;
-
-            return String(p?.cicloKey ?? "").trim() === getCicloKeyDaFatura(cicloBase);
+          const totalFatura = totaisPorCiclo.get(cicloBase)?.total ?? 0;
+          const totalPago = sumInvoicePayments(getInvoicePaymentsByCycle({
+            payments: pagamentosFatura,
+            cartaoId: String(c.id),
+            cicloKey: cicloKeyAtual,
+          }));
+          const emAberto = getInvoiceRemainingBalance({
+            invoiceTotal: totalFatura,
+            paidTotal: totalPago,
           });
-
-          const totalFatura = roundMoney(
-            transacoesDaFaturaAtual.reduce(
-              (acc: number, t: any) => acc + Math.abs(Number(t.valor || 0)),
-              0
-            )
-          );
-
-          const totalPago = roundMoney(
-            pagamentosDaFaturaAtual.reduce(
-              (acc: number, p: any) => acc + Math.abs(Number(p.valor || 0)),
-              0
-            )
-          );
-
-          const emAberto = roundMoney(Math.max(0, totalFatura - totalPago));
 
 const statusManualPorCiclo = new Map<string, string>();
 
@@ -13483,29 +13394,6 @@ const isPagaNoCicloAtual = statusManualCicloAtual === "paga";
             invoiceInstallments: parcelamentosFatura as any[],
             today: getHojeLocal(),
           }).available;
-
-          const totaisPorCiclo = new Map<string, { total: number; pago: number }>();
-          const mesesFaturaDoCartao = new Set<string>();
-
-          transacoesDoCartao.forEach((t: any) => {
-            const ciclo = inferirCicloDaTransacao(t);
-            if (!ciclo) return;
-            mesesFaturaDoCartao.add(ciclo);
-          });
-
-          mesesFaturaDoCartao.forEach((ciclo) => {
-            const txFaturaCiclo = getCreditCardTransactionsByInvoiceMonth({
-              transactions: transacoes as any,
-              cartaoId: String(c.id),
-              monthKey: String(ciclo),
-              diaFechamento: Number(c.diaFechamento ?? 1),
-              diaVencimento: Number(c.diaVencimento ?? 1),
-            });
-
-            const atual = totaisPorCiclo.get(ciclo) ?? { total: 0, pago: 0 };
-            atual.total = sumCreditTransactionsAbs(txFaturaCiclo as any);
-            totaisPorCiclo.set(ciclo, atual);
-          });
 
           (pagamentosFatura ?? []).forEach((p: any) => {
             const idsPagamento = [p?.cartaoId]
